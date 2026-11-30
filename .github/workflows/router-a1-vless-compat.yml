@@ -1,0 +1,49 @@
+name: RT-N11P A1 VLESS compatibility inventory
+on:
+  push:
+    branches: [rt-n11p-a1]
+    paths:
+      - '.github/workflows/router-a1-vless-compat.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenPadavan/padavan
+          ref: 83cf647cfe375b3b8bf5395dbeb871e2dc1b245a
+          path: padavan
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: socketboi/lite-client
+          ref: 9c51d11cdc9683a99d778d1b9c46830123782ea4
+          path: lite
+          persist-credentials: false
+      - name: Inspect kernel, routing and writable storage
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p report
+          git -C padavan rev-parse HEAD > report/padavan-commit.txt
+          git -C lite rev-parse HEAD > report/client-commit.txt
+          cp padavan/trunk/configs/templates/asus/rt-n11p.config report/board.config
+          cp padavan/trunk/configs/boards/ASUS/RT-N11P/partitions.config report/partitions.config
+          git -C padavan ls-files | grep -Ei '(xt_TPROXY|xt_socket|libxt_TPROXY|libxt_socket|xt_set|ipset|mtd_storage|dnsmasq|linux-3\.[0-9]+/Makefile$)' > report/paths.txt || true
+          git -C padavan grep -n -E '^(# )?CONFIG_(NETFILTER_XT_TARGET_TPROXY|NETFILTER_XT_MATCH_SOCKET|IP_MULTIPLE_TABLES|IPV6_MULTIPLE_TABLES|IP_SET|NETFILTER_XT_SET|NETFILTER_XT_MATCH_CONNMARK|NETFILTER_XT_TARGET_CONNMARK)(=| is not set)' -- '*config*' > report/kernel-options.txt || true
+          git -C lite grep -n -E 'IP_TRANSPARENT|IPV6_TRANSPARENT|SO_ORIGINAL_DST|SO_REUSEPORT|accept4\(|getrandom\(|epoll_create1\(|timerfd_create\(|eventfd\(|recvmmsg\(|sendmmsg\(|signalfd\(' -- src > report/client-kernel-api.txt || true
+          git -C padavan grep -n -E 'mtd_storage\.sh|/etc/storage|ipset=' -- 'trunk/user/rc/*' 'trunk/user/httpd/*' 'trunk/user/dnsmasq/*' > report/persistence-and-dns.txt || true
+          grep -Ei 'tproxy|xt_socket' report/paths.txt || true
+          cat report/kernel-options.txt
+          cat report/client-kernel-api.txt
+          printf '%s\n' 'Source inventory only. No firmware built, no hardware or handshake qualification. No provider credentials.' > report/STATUS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rt-n11p-a1-vless-compatibility-inventory
+          path: report/
+          if-no-files-found: error
+          retention-days: 7
