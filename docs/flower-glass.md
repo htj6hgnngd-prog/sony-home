@@ -1,0 +1,5 @@
+# Approved Flower Glass direction (implementation branch)
+Do not change approved layout: centered violet flower behind fluted glass; top-left dot clock, date and weather; compact four-icon left rail; four main tiles with existing wordmarks and flat white globe; PS5, Google Play, three-layer cleanup button, no extra labels; then up to three real recent video cards with horizontal scrolling. No Sony logo, no gold, no duplicate settings/apps, no VPN shortcut.
+Motion: 50-second sinusoidal lateral refraction of the glass, stationary flower and cards; 200ms focus transition, at most 2% lift, neutral translucent border, no glow. Pause motion when the launcher is not visible.
+Watch Next: opt-in READ_TV_LISTINGS, query on background thread, newest first, show only real provider records, hide empty row, no fake progress or history. Only three supported video services are allowed. Not all providers publish data; playback resume depends on their deep links. Do not query or expose watch data off-device.
+Status: data and motion helpers added; approved rendering not yet integrated. CI artifact of this branch is not an approved visual build.
