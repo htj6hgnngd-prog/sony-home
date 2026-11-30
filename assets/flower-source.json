@@ -1,18 +1,25 @@
 {
-  "source_url": "https://images.pexels.com/photos/37049023/pexels-photo-37049023.jpeg?cs=srgb&dl=pexels-veronika-andrews-2153322013-37049023.jpg&fm=jpg",
-  "source_sha256": "f9ee401f5dc120484ac728e2d25ce7fb0b05c8f21050ada8bb413343aae961f6",
+  "source_url": "https://images.pexels.com/photos/35921328/pexels-photo-35921328.jpeg",
+  "source_sha256": "38406ea8825ba5cdce23826cab85d01a779db7fe8fc8dd2d5bf9ed176863879a",
   "source_dimensions": [
-    7270,
-    4602
+    5688,
+    3792
   ],
+  "crop": [
+    901,
+    703,
+    3840,
+    2160
+  ],
+  "grade": "macro-v2",
   "output_dimensions": [
     3840,
     2160
   ],
   "assets": {
-    "flower_night.webp": "1dbfd40b60b83c86fedb6ff5ce294f6a644165b0fb8463478d9c89fe60ba3833",
-    "flower_day.webp": "a20b33f65ecfa6a0c3b5e0d33e76d0843793903ebb681f92683cea8620065df0",
-    "glass_night.webp": "7b5204f8269a3dee19fd8a6c17c6437c4869518297fb96513316053bfc82826c",
-    "glass_day.webp": "1d9a28296f103ae5e9c13c4dea253416abcbc5329927b80adbfd1e7b6a27f574"
+    "flower_night.webp": "20153d2f3c680c1abd10bfbc3fc58cd831c9997d1a30cb27edc8316b637019a4",
+    "flower_day.webp": "76dcd07dd9ab7b429c13cadc2ce085ea91a542bc6b089515d566b8f8999f6514",
+    "glass_night.webp": "dc4cf72a441890162b79dd53a6edb229467e1d645e680fcbe79f5e5cb7d2b126",
+    "glass_day.webp": "f96deebddd53401d064fd1ec3b23a70e3bbacbd82080e6d1e09c095e3e793fbc"
   }
 }
