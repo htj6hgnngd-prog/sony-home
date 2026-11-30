@@ -2,6 +2,6 @@ plugins { id 'com.android.application' }
 android {
  namespace 'local.sony.home'
  compileSdk 35
- defaultConfig { applicationId 'local.sony.home.flower.photo'; minSdk 26; targetSdk 28; versionCode 7; versionName '0.4.2' }
+ defaultConfig { applicationId 'local.sony.home.flower.glass'; minSdk 26; targetSdk 28; versionCode 8; versionName '0.4.3' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

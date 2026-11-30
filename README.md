@@ -1,3 +1,7 @@
-# Sony Home 0.2
-Native Android TV launcher; 3840×2160 lossless procedural wallpaper and gentle 80-second lighting cycle, vector UI, sidebar, app grid, HDMI inputs, PS5 shortcut, real recently launched media apps, and a media-only background process cleanup request. No VPN shortcut, network access, service or fabricated movie history. On Android TV the actual render resolution depends on the system surface. Animation pauses when not visible.
-This test version uses applicationId local.sony.home.v2 so the existing working launcher remains installed. Debug signing keys may vary by CI runner; future in-place releases require a persistent private signing key. Do not remove the working launcher before testing.
+# Flower Glass 0.4.3
+
+Лаунчер для Android TV 9 с фотографией анемоны в 4K, рифлёным стеклом и автоматической сменой темы по Москве. История берётся из Android TV Watch Next.
+
+Готовый архив и SHA-256 публикуются в [GitHub Releases](https://github.com/htj6hgnngd-prog/sony-home/releases). После проверки целостности архива скрипт `install-ish.sh` устанавливает APK через ADB и открывает лаунчер. Назначение на HOME требует подтверждения после запуска. Команду возврата скрипт выводит после смены HOME.
+
+Изменения, проверки и ограничения описаны в [документации](docs/flower-glass.md).

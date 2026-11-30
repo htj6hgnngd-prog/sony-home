@@ -1,88 +1,113 @@
-"""Build both UHD backgrounds from a licensed macro photograph without upscaling."""
+"""Build the two launcher wallpapers from one licensed, full-bloom photograph."""
+import argparse
+import hashlib
+import io
+import json
 from pathlib import Path
+import urllib.request
+
+import cairosvg
 import numpy as np
-from PIL import Image,ImageOps,ImageFilter
-import urllib.request, hashlib, json
-W,H=3840,2160
-ROOT=Path("app/src/main")
-out=ROOT/"res/drawable-nodpi"
-out.mkdir(parents=True,exist_ok=True)
-source=Path("assets/source/flower-macro.jpg")
-URL="https://images.pexels.com/photos/35921328/pexels-photo-35921328.jpeg"
-manifest=Path("assets/flower-source.json")
-def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
-def preview(theme):
-    Image.open(out/f"flower_{theme}.webp").resize((960,540),Image.Resampling.LANCZOS).save(f"preview-{theme}.jpg",quality=95)
-if manifest.exists():
-    info=json.loads(manifest.read_text())
-    if info.get("source_url")==URL and info.get("grade")=="macro-v2":
-        for theme in ["day","night"]:
-            for kind,size in [("flower",(W,H)),("glass",(960,540))]:
-                p=out/f"{kind}_{theme}.webp"
-                assert digest(p)==info["assets"][p.name]
-                with Image.open(p) as image:assert image.size==size
-            preview(theme)
-        print("Verified committed UHD macro assets; offline build")
-        raise SystemExit(0)
-if not source.exists():
-    source.parent.mkdir(parents=True,exist_ok=True)
-    req=urllib.request.Request(URL,headers={"User-Agent":"Mozilla/5.0 FlowerGlass Android launcher asset builder"})
-    with urllib.request.urlopen(req,timeout=60) as response:
-        data=response.read(35_000_001)
-    assert len(data)<=35_000_000
-    source.write_bytes(data)
-im=ImageOps.exif_transpose(Image.open(source)).convert("RGB")
-original_size=list(im.size)
-print("Photographic macro source:",im.size,digest(source))
-assert im.width>=W and im.height>=H,"Refusing to upscale wallpaper"
-# Crop to the center of the violet blossom, not to the full photograph.
-# Maintain the original geometry; crop dimensions never fall below 3840x2160.
-sample=np.asarray(im.resize((320,round(320*im.height/im.width)),Image.Resampling.LANCZOS),dtype=np.float32)/255
-sr,sg,sb=sample[:,:,0],sample[:,:,1],sample[:,:,2]
-weight=np.maximum(0,(sr+sb)/2-sg-.06)
-ys,xs=np.indices(weight.shape)
-if weight.sum()>.1:
-    cx=float((xs*weight).sum()/weight.sum()/weight.shape[1])*im.width
-    cy=float((ys*weight).sum()/weight.sum()/weight.shape[0])*im.height
-else:cx,cy=im.width/2,im.height/2
-cw=W;ch=H
-left=int(np.clip(cx-cw/2,0,im.width-cw))
-top=int(np.clip(cy-ch/2,0,im.height-ch))
-crop=im.crop((left,top,left+cw,top+ch))
-assert crop.size==(W,H)
-x=np.asarray(crop,dtype=np.float32)/255
-r,g,b=x[:,:,0],x[:,:,1],x[:,:,2]
-lum=.2126*r+.7152*g+.0722*b
-lo,hi=np.percentile(lum,[2,99])
-tone=np.clip((lum-lo)/max(.18,hi-lo),0,1)
-violet=np.clip(((r+b)/2-g)*4.0,0,1)
-Y=np.linspace(-1,1,H,dtype=np.float32)[:,None]
-X=np.linspace(-1,1,W,dtype=np.float32)[None,:]
-vign=np.clip(1-.15*(X*X+Y*Y),.70,1)
-for name in ["day","night"]:
-    if name=="day":
-        t=tone**.89
-        shadow=np.array([.22,.13,.30],np.float32)
-        highlight=np.array([.88,.75,.93],np.float32)
-        colored=shadow+(highlight-shadow)*t[:,:,None]
-        natural=np.clip(x*.78+colored*.22,0,1)
-        neutral=(.40+.44*t)[:,:,None]*np.array([.97,.94,1.0],np.float32)
-        mix=np.clip(.45+.55*violet,0,1)[:,:,None]
-        result=natural*mix+neutral*(1-mix)
+from PIL import Image, ImageFilter, ImageOps
+
+WIDTH, HEIGHT = 3840, 2160
+URL = "https://images.pexels.com/photos/133180/pexels-photo-133180.jpeg"
+SOURCE_HASH = "e98d487d22bb94ce5fab8ca0c76527bb0e403f1ba3c40a6c0dcf13e850ab9280"
+SOURCE_SIZE = 5046, 3456
+PLACEMENT = 280, -450
+GRADE = "isolated-anemone-v1"
+ASSETS = Path("app/src/main/res/drawable-nodpi")
+PREVIEWS = Path("docs/previews")
+MANIFEST = Path("assets/flower-source.json")
+# Manually traced alpha contour in photo coordinates. All petal pixels come from the photograph.
+OUTLINE = """M 67 192 C 68 167 88 145 111 136 C 124 129 132 125 142 123
+ C 151 96 162 77 183 71 C 206 63 241 68 265 82 C 278 63 298 39 322 33
+ C 343 26 364 56 383 77 C 395 90 402 106 406 123 C 426 133 447 148 454 174
+ C 466 196 468 212 461 233 C 456 258 447 281 428 307 C 430 331 420 354 406 372
+ C 392 392 371 408 347 420 C 321 432 302 433 279 424 C 256 435 236 441 208 437
+ C 182 433 160 419 146 400 C 135 387 131 377 128 361 C 111 351 110 337 114 323
+ C 115 315 119 309 119 301 C 102 300 92 284 84 267 C 72 247 64 231 67 192 Z"""
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify():
+    manifest = json.loads(MANIFEST.read_text())
+    assert manifest["source_sha256"] == SOURCE_HASH and manifest["grade"] == GRADE
+    for theme in ("day", "night"):
+        for prefix, resolution in (("flower", (WIDTH, HEIGHT)), ("glass", (960, 540))):
+            path = ASSETS / f"{prefix}_{theme}.webp"
+            assert digest(path) == manifest["assets"][path.name], path
+            with Image.open(path) as image:
+                assert image.size == resolution, path
+    print("Photographic wallpaper and frosted textures verified")
+
+
+def build(source):
+    if source is None:
+        request = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(request, timeout=45) as response:
+            data = response.read(12_000_001)
     else:
-        t=tone**1.05
-        shadow=np.array([.055,.025,.040],np.float32)
-        highlight=np.array([.43,.17,.23],np.float32)
-        colored=shadow+(highlight-shadow)*t[:,:,None]
-        neutral=(.036+.12*t)[:,:,None]*np.array([1.0,.76,.81],np.float32)
-        mix=np.clip(.55+.45*violet,0,1)[:,:,None]
-        result=colored*mix+neutral*(1-mix)
-    result*=vign[:,:,None]
-    photo=Image.fromarray(np.uint8(np.clip(result*255,0,255)),"RGB")
-    photo.save(out/f"flower_{name}.webp","WEBP",quality=98,method=4)
-    photo.resize((960,540),Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(14)).save(out/f"glass_{name}.webp","WEBP",quality=96)
-    assert Image.open(out/f"flower_{name}.webp").size==(W,H)
-    preview(name)
-manifest.parent.mkdir(exist_ok=True)
-manifest.write_text(json.dumps({"source_url":URL,"source_sha256":digest(source),"source_dimensions":original_size,"crop":[left,top,cw,ch],"grade":"macro-v2","output_dimensions":[W,H],"assets":{p.name:digest(p) for p in list(out.glob("flower_*.webp"))+list(out.glob("glass_*.webp"))}},indent=2)+"\n")
-print("Actual UHD macro photo, native-size crop and glass textures verified")
+        data = source.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == SOURCE_HASH, "Photo source changed"
+    photo = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    assert photo.size == SOURCE_SIZE, "Refusing to upscale wallpaper"
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 756 518" preserveAspectRatio="none"><path fill="white" d="{OUTLINE}"/></svg>'
+    alpha = Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode(), output_width=photo.width, output_height=photo.height))).getchannel("A")
+    alpha = alpha.filter(ImageFilter.MinFilter(11)).filter(ImageFilter.GaussianBlur(3.5))
+    canvas = Image.new("RGB",(WIDTH, HEIGHT))
+    canvas.paste(photo,PLACEMENT)
+    matte = Image.new("L",(WIDTH, HEIGHT))
+    matte.paste(alpha,PLACEMENT)
+    source_pixels = np.asarray(canvas,dtype=np.float32)/255
+    coverage = np.asarray(matte,dtype=np.float32)[:,:,None]/255
+    luminance = source_pixels @ np.array([.24,.57,.19],dtype=np.float32)
+    tone = np.clip((luminance-.08)/.79,0,1)
+    x = np.linspace(0,1,WIDTH,dtype=np.float32)[None,:]
+    y = np.linspace(0,1,HEIGHT,dtype=np.float32)[:,None]
+    edge = np.exp(-4.3*(x-.68)**2-1.5*(y-.19)**2)
+    soft = np.exp(-5.0*(x-.68)**2-2.7*(y-.19)**2)
+    warm_light = np.exp(-27*(x-.65)**2-15*(y-.32)**2)
+    PREVIEWS.mkdir(exist_ok=True)
+    hashes = {}
+    for dark in (False,True):
+        name = "night" if dark else "day"
+        if dark:
+            low, high = [.053,.030,.043],[.50,.186,.288]
+            left, right = [.060,.045,.053],[.165,.108,.130]
+            value = tone**1.4*(.55+.45*edge)
+            halo = warm_light[:,:,None]*np.array([.15,.067,.038],dtype=np.float32)*tone[:,:,None]
+        else:
+            low, high = [.120,.052,.180],[.69,.33,.83]
+            left, right = [.455,.420,.493],[.715,.655,.766]
+            value = tone**1.06*(.56+.44*edge)
+            halo = warm_light[:,:,None]*np.array([.16,.105,.13],dtype=np.float32)*tone[:,:,None]
+        low, high, left, right = [np.array(color,dtype=np.float32) for color in (low,high,left,right)]
+        flower = low+(high-low)*value[:,:,None]+halo
+        background = left+(right-left)*soft[:,:,None]
+        pixels = flower*coverage+background*(1-coverage)
+        image = Image.fromarray(np.uint8(np.clip(pixels*255,0,255)),"RGB")
+        wallpaper = ASSETS / f"flower_{name}.webp"
+        glass = ASSETS / f"glass_{name}.webp"
+        image.save(wallpaper,"WEBP",quality=95,method=5)
+        preview = image.resize((960,540),Image.Resampling.LANCZOS)
+        preview.save(PREVIEWS / f"preview-{name}.jpg",quality=92)
+        preview.filter(ImageFilter.GaussianBlur(13)).save(glass,"WEBP",quality=93,method=5)
+        hashes.update({path.name:digest(path) for path in (wallpaper,glass)})
+    MANIFEST.write_text(json.dumps(dict(source_url=URL,source_sha256=SOURCE_HASH,
+        source_dimensions=SOURCE_SIZE,placement=PLACEMENT,grade=GRADE,output_dimensions=(WIDTH,HEIGHT),assets=hashes),indent=2)+"\n")
+    verify()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rebuild", action="store_true")
+    parser.add_argument("--source", type=Path)
+    args = parser.parse_args()
+    if args.rebuild:
+        build(args.source)
+    else:
+        verify()

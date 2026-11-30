@@ -1,25 +1,23 @@
 {
-  "source_url": "https://images.pexels.com/photos/35921328/pexels-photo-35921328.jpeg",
-  "source_sha256": "38406ea8825ba5cdce23826cab85d01a779db7fe8fc8dd2d5bf9ed176863879a",
+  "source_url": "https://images.pexels.com/photos/133180/pexels-photo-133180.jpeg",
+  "source_sha256": "e98d487d22bb94ce5fab8ca0c76527bb0e403f1ba3c40a6c0dcf13e850ab9280",
   "source_dimensions": [
-    5688,
-    3792
+    5046,
+    3456
   ],
-  "crop": [
-    901,
-    703,
-    3840,
-    2160
+  "placement": [
+    280,
+    -450
   ],
-  "grade": "macro-v2",
+  "grade": "isolated-anemone-v1",
   "output_dimensions": [
     3840,
     2160
   ],
   "assets": {
-    "flower_night.webp": "20153d2f3c680c1abd10bfbc3fc58cd831c9997d1a30cb27edc8316b637019a4",
-    "flower_day.webp": "76dcd07dd9ab7b429c13cadc2ce085ea91a542bc6b089515d566b8f8999f6514",
-    "glass_night.webp": "dc4cf72a441890162b79dd53a6edb229467e1d645e680fcbe79f5e5cb7d2b126",
-    "glass_day.webp": "f96deebddd53401d064fd1ec3b23a70e3bbacbd82080e6d1e09c095e3e793fbc"
+    "flower_day.webp": "7b2ff2c7e147e2874ac96ba1c5eb8d80ab61da8fc9db922caba2fd056b5fcce7",
+    "glass_day.webp": "27722376b2a3a22615a5b610ead5ed97308f7c8cc5540df21e5f373380b0370a",
+    "flower_night.webp": "6262e93ea4ea1a2d91d6350d56ba2ccc4e1f8de1826fbf977c07e2aca4123549",
+    "glass_night.webp": "63343fcf5a69b9b6829f4791e70b26c6af31b78a34421ffdc22209e75ecb82b8"
   }
 }

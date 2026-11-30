@@ -1,8 +1,22 @@
-name: Build Android TV APK
-on: [push, workflow_dispatch]
+name: Build and verify Flower Glass
+on:
+  push:
+    branches: [flower-glass]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flower-glass-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 32
+    permissions:
+      contents: write
+    env:
+      TAG: flower-glass-v0.4.3
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -12,66 +26,79 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: javac -d /tmp/nav tests/NavigationTest.java app/src/main/java/local/sony/home/Navigation.java && java -cp /tmp/nav local.sony.home.NavigationTest
-      - run: javac -d /tmp/flower tests/FlowerGlassTest.java app/src/main/java/local/sony/home/MotionSpec.java app/src/main/java/local/sony/home/ContinueRow.java && java -cp /tmp/flower local.sony.home.FlowerGlassTest
-      - run: javac -d /tmp/theme tests/ThemeScheduleTest.java app/src/main/java/local/sony/home/ThemeSchedule.java && java -Duser.timezone=Europe/Amsterdam -cp /tmp/theme local.sony.home.ThemeScheduleTest
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install numpy==2.2.6 Pillow==11.2.1 CairoSVG==2.7.1
-      - run: python scripts/generate_flower.py && python scripts/prepare_brand_assets.py && python tests/test_app_mapping.py
+      - name: Verify motion, navigation, Moscow theme and resources
+        run: |
+          javac -d /tmp/flower-tests tests/*.java app/src/main/java/local/sony/home/{ContinueRow,MotionSpec,Navigation,ThemeSchedule}.java
+          for test in NavigationTest FlowerGlassTest ThemeScheduleTest; do
+            java -Duser.timezone=Europe/Amsterdam -cp /tmp/flower-tests "local.sony.home.$test"
+          done
+          python -m pip install numpy==2.2.6 Pillow==13.0.0 CairoSVG==2.7.1
+          if ! python scripts/generate_flower.py; then
+            python scripts/generate_flower.py --rebuild
+          fi
+          python tests/test_app_mapping.py
+          bash -n scripts/smoke-tv.sh
+          sh -n scripts/install-ish.sh
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: 'false'
-      - run: test -f "$ANDROID_HOME/platforms/android-35/android.jar" && test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
-      - run: gradle :app:assembleDebug --no-daemon
-      - name: Verify APK signature and manifest
+      - name: Assemble, sign and inspect APK
         run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/apk-info.txt
-          grep -F "package: name='local.sony.home.flower.photo'" /tmp/apk-info.txt
-          grep -F "sdkVersion:'26'" /tmp/apk-info.txt
-      - uses: actions/upload-artifact@v4
+          gradle :app:assembleRelease --no-daemon
+          mkdir -p dist
+          keytool -genkeypair -keystore "$RUNNER_TEMP/flower-key.p12" -storepass android -keypass android -alias flower -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Flower Glass'
+          buildtools="$ANDROID_HOME/build-tools/35.0.0"
+          "$buildtools/apksigner" sign --ks "$RUNNER_TEMP/flower-key.p12" --ks-pass pass:android --out dist/FlowerGlass.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$buildtools/apksigner" verify --verbose --print-certs dist/FlowerGlass.apk
+          "$buildtools/aapt" dump badging dist/FlowerGlass.apk > dist/apk-info.txt
+          grep -F "package: name='local.sony.home.flower.glass' versionCode='8' versionName='0.4.3'" dist/apk-info.txt
+          grep -F "sdkVersion:'26'" dist/apk-info.txt
+          unzip -Z1 dist/FlowerGlass.apk > dist/apk-entries.txt
+          for entry in classes.dex assets/Manrope.ttf res/drawable-nodpi-v4/flower_day.webp res/drawable-nodpi-v4/flower_night.webp; do
+            grep -Fx "$entry" dist/apk-entries.txt
+          done
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
         with:
-          name: SonyHome-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          api-level: 28
+          target: android-tv
+          arch: x86
+          cores: 2
+          ram-size: 1536M
+          disk-size: 1536M
+          disable-animations: false
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -no-metrics'
+          script: bash scripts/smoke-tv.sh dist/FlowerGlass.apk captures
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: Flower-visual-assets
+          name: Flower-Glass-Android-TV-9
           path: |
-            preview-day.jpg
-            preview-night.jpg
-            app/src/main/res/drawable-nodpi/flower_*.webp
-            app/src/main/res/drawable-nodpi/glass_*.webp
-            app/src/main/res/drawable-nodpi/brand_*.png
-            app/src/main/assets/Manrope.ttf
-            app/src/main/assets/Manrope-OFL.txt
-            assets/flower-source.json
-  store_assets:
-    needs: build
-    if: github.ref == 'refs/heads/flower-glass'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: flower-glass
-      - uses: actions/download-artifact@v4
-        with:
-          name: Flower-visual-assets
-          path: .
-      - name: Commit only finished launcher assets
+            captures/
+            dist/apk-info.txt
+            dist/apk-entries.txt
+      - name: Commit checked assets and publish the tested APK
+        if: github.ref == 'refs/heads/flower-glass'
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          mkdir -p docs/previews
-          mv preview-day.jpg preview-night.jpg docs/previews/
-          git add -f app/src/main/res/drawable-nodpi/flower_*.webp app/src/main/res/drawable-nodpi/glass_*.webp app/src/main/res/drawable-nodpi/brand_*.png app/src/main/assets/Manrope.ttf app/src/main/assets/Manrope-OFL.txt assets/flower-source.json docs/previews/preview-day.jpg docs/previews/preview-night.jpg
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG is already published. Change the release version to publish a new APK."
+            exit 0
+          fi
+          git add app/src/main/res/drawable-nodpi/{flower,glass}_*.webp assets/flower-source.json docs/previews/preview-{day,night}.jpg
           if ! git diff --cached --quiet; then
-            git commit -m "Store verified photographic backgrounds and brand resources"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Store verified 4K Flower Glass resources"
             git push origin HEAD:flower-glass
           fi
+          cp scripts/install-ish.sh dist/install-ish.sh
+          (cd dist && zip -q -X Flower-Glass-0.4.3.zip FlowerGlass.apk install-ish.sh && sha256sum Flower-Glass-0.4.3.zip > Flower-Glass-0.4.3.zip.sha256)
+          gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Flower Glass 0.4.3" --notes 'Android TV 9. Includes the signed APK and the iSH installer. The installer opens the launcher before asking whether to assign HOME.' dist/Flower-Glass-0.4.3.zip dist/Flower-Glass-0.4.3.zip.sha256 captures/day.png captures/night.png
