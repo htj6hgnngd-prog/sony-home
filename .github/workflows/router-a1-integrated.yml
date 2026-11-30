@@ -77,12 +77,43 @@ jobs:
           mkdir -p candidate
           test -x padavan/trunk/romfs/usr/sbin/wg
           cmp client/lc-tunnel padavan/trunk/romfs/usr/sbin/lc-tunnel
-          grep -Fx 'CONFIG_NETFILTER_XT_TARGET_TPROXY=y' padavan/trunk/linux-3.4.x/.config
-          grep -Fx 'CONFIG_NETFILTER_XT_MATCH_SOCKET=y' padavan/trunk/linux-3.4.x/.config
-          grep -Fx 'CONFIG_NETFILTER_XT_SET=y' padavan/trunk/linux-3.4.x/.config
-          grep -Fx 'CONFIG_IP_SET_HASH_IP=y' padavan/trunk/linux-3.4.x/.config
-          grep -Fx 'CONFIG_NETFILTER_XT_TARGET_CONNMARK=y' padavan/trunk/linux-3.4.x/.config
-          grep -Fx 'CONFIG_IP_MULTIPLE_TABLES=y' padavan/trunk/linux-3.4.x/.config
+          # Padavan can select IPSET modules rather than built-ins.
+          config=padavan/trunk/linux-3.4.x/.config
+          modules=padavan/trunk/romfs/lib/modules
+          require_kernel_feature() {
+            local symbol="$1" module="$2"
+            if grep -Fxq "$symbol=y" "$config"; then
+              echo "$symbol=y (built-in)"
+            elif [ -n "$module" ] && grep -Fxq "$symbol=m" "$config" && [ -n "$(find "$modules" -type f -name "$module.ko" -print -quit)" ]; then
+              echo "$symbol=m ($module.ko packaged)"
+            else
+              echo "Missing required kernel feature or packaged module: $symbol ($module)" >&2
+              grep -E "^$symbol=|^# $symbol is not set" "$config" || true
+              return 1
+            fi
+          }
+          # Regression check for the previous rejection of packaged xt_set.ko.
+          (
+            fixture=$(mktemp -d)
+            trap 'rm -rf "$fixture"' EXIT
+            config="$fixture/config"
+            modules="$fixture/modules"
+            mkdir -p "$modules"
+            printf '%s\n' CONFIG_NETFILTER_XT_SET=m CONFIG_IP_MULTIPLE_TABLES=y > "$config"
+            touch "$modules/xt_set.ko"
+            require_kernel_feature CONFIG_NETFILTER_XT_SET xt_set
+            require_kernel_feature CONFIG_IP_MULTIPLE_TABLES ''
+            rm "$modules/xt_set.ko"
+            if require_kernel_feature CONFIG_NETFILTER_XT_SET xt_set; then exit 1; fi
+          )
+          require_kernel_feature CONFIG_NETFILTER_XT_TARGET_TPROXY ''
+          require_kernel_feature CONFIG_NETFILTER_XT_MATCH_SOCKET ''
+          require_kernel_feature CONFIG_IP_SET ip_set
+          require_kernel_feature CONFIG_NETFILTER_XT_SET xt_set
+          require_kernel_feature CONFIG_IP_SET_HASH_IP ip_set_hash_ip
+          require_kernel_feature CONFIG_NETFILTER_XT_TARGET_CONNMARK xt_connmark
+          require_kernel_feature CONFIG_NETFILTER_XT_MATCH_CONNMARK xt_connmark
+          require_kernel_feature CONFIG_IP_MULTIPLE_TABLES ''
           find padavan/trunk/romfs/lib/modules -iname '*amneziawg*' | grep -q .
           find padavan/trunk/images -maxdepth 1 -type f -name '*.trx' -exec cp {} candidate/ \;
           test -n "$(find candidate -name '*.trx' -print -quit)"
@@ -106,4 +137,15 @@ jobs:
           name: rt-n11p-a1-reality-test-candidate
           path: candidate/
           if-no-files-found: error
+          retention-days: 7
+      - name: Preserve build diagnostics on validation failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rt-n11p-a1-build-diagnostics
+          path: |
+            padavan/trunk/linux-3.4.x/.config
+            padavan/trunk/.config
+          include-hidden-files: true
+          if-no-files-found: warn
           retention-days: 7
