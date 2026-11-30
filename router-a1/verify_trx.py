@@ -1,6 +1,6 @@
+import argparse
 import hashlib
 import struct
-import sys
 import zlib
 from pathlib import Path
 
@@ -22,7 +22,39 @@ def verify(data):
         raise ValueError('data size or CRC mismatch')
     return hashlib.sha256(data).hexdigest()
 
-if __name__ == '__main__':
-    for arg in sys.argv[1:]:
-        p = Path(arg)
-        print(verify(p.read_bytes()), p)
+
+def padavan_rootfs(data):
+    """Validate the Padavan kernel boundary and return the packed SquashFS."""
+    verify(data)
+    offset = struct.unpack_from(">I", data, 60)[0]
+    if not 77 < offset <= len(data) - 96 or offset % 16:
+        raise ValueError("invalid Padavan kernel boundary")
+    load, entry = struct.unpack_from(">II", data, 16)
+    if load != 0x80000000 or not load <= entry < load + 32 * 1024 * 1024:
+        raise ValueError("load or entry address outside the A1 RAM window")
+    if data[offset:offset + 4] != b"hsqs":
+        raise ValueError("SquashFS missing at the Padavan kernel boundary")
+    major, minor = struct.unpack_from("<HH", data, offset + 28)
+    used = struct.unpack_from("<Q", data, offset + 40)[0]
+    if (major, minor) != (4, 0) or not 96 <= used <= len(data) - offset:
+        raise ValueError("invalid SquashFS version or length")
+    return data[offset:offset + used]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Check an ASUS RT-N11P uImage/TRX")
+    parser.add_argument("image", nargs="+", type=Path)
+    parser.add_argument("--padavan-rootfs", type=Path)
+    args = parser.parse_args()
+    if args.padavan_rootfs and len(args.image) != 1:
+        parser.error("--padavan-rootfs requires a single image")
+    for path in args.image:
+        data = path.read_bytes()
+        digest = verify(data)
+        if args.padavan_rootfs:
+            args.padavan_rootfs.write_bytes(padavan_rootfs(data))
+        print(f"{digest}  {path}  {len(data)} bytes, {MAX_SIZE - len(data)} bytes available")
+
+
+if __name__ == "__main__":
+    main()

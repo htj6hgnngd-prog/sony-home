@@ -55,6 +55,7 @@ jobs:
           set -eu
           node router-a1/integration/reality-profile.test.js
           python3 router-a1/integration/profile-store.test.py
+          PYTHONDONTWRITEBYTECODE=1 python3 router-a1/verify_trx.test.py
           sh -n router-a1/integration/a1-reality
           (cd client && sha256sum -c SHA256SUMS)
           readelf -h client/lc-tunnel | grep -i MIPS
@@ -79,30 +80,8 @@ jobs:
           find padavan/trunk/romfs/lib/modules -iname '*amneziawg*' | grep -q .
           find padavan/trunk/images -maxdepth 1 -type f -name '*.trx' -exec cp {} candidate/ \;
           test -n "$(find candidate -name '*.trx' -print -quit)"
-          python3 router-a1/verify_trx.py candidate/*.trx
-          # Validate the packed filesystem, not just the staging directory.
-          python3 - <<'PY'
-          from pathlib import Path
-          import struct
-          images = list(Path('candidate').glob('*.trx'))
-          assert len(images) == 1, images
-          image = images[0].read_bytes()
-          offsets = []
-          start = 0
-          while True:
-              pos = image.find(b'hsqs', start)
-              if pos < 0:
-                  break
-              start = pos + 4
-              if pos + 96 <= len(image):
-                  major, minor = struct.unpack_from('<HH', image, pos + 28)
-                  used = struct.unpack_from('<Q', image, pos + 40)[0]
-                  if (major, minor) == (4, 0) and 96 <= used <= len(image) - pos:
-                      offsets.append((pos, used))
-          assert len(offsets) == 1, offsets
-          pos, used = offsets[0]
-          Path('candidate-rootfs.squashfs').write_bytes(image[pos:pos+used])
-          PY
+          # Validate the header-declared rootfs boundary before unpacking.
+          python3 router-a1/verify_trx.py --padavan-rootfs candidate-rootfs.squashfs candidate/*.trx
           unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality etc/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
           cmp router-a1/integration/fingerprint.fpt packed-rootfs/etc/a1-reality/firefox.fpt
           cmp router-a1/integration/domains packed-rootfs/etc/a1-reality/domains
