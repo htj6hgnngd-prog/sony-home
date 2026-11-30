@@ -14,6 +14,11 @@
 </select>
 <label for="reality-profile">VLESS-ссылка или JSON</label>
 <textarea id="reality-profile" rows="6" maxlength="16000" spellcheck="false" class="input-xxlarge"></textarea>
+<div><label for="reality-subscription">HTTPS-подписка или список VLESS-ссылок</label>
+<textarea id="reality-subscription" rows="2" maxlength="16000" spellcheck="false" class="input-xxlarge"></textarea>
+<button type="button" class="btn" id="reality-load-subscription">Открыть список</button>
+<label for="reality-subscription-choice" id="reality-choice-label" hidden>Совместимые серверы</label>
+<select id="reality-subscription-choice" hidden></select></div>
 <label><input id="reality-fragment" type="checkbox"> Фрагментация TLS ClientHello для VLESS-ссылки</label>
 <button class="btn btn-primary" type="submit" value="save">Сохранить</button>
 <button class="btn" type="submit" value="activate">Включить выбранный</button>

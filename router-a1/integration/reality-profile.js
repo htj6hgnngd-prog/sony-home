@@ -76,7 +76,28 @@ function parseRealityInput(input, fragment = false) {
   }
   return {...parseRealityLink(input), fragment: Boolean(fragment)};
 }
+function parseRealitySubscription(input) {
+  if (typeof input !== 'string' || input.length > 65536) throw new Error('Unsupported subscription');
+  let content = input.trim();
+  if (/^[A-Za-z0-9+/_=-]+$/.test(content)) {
+    content = atob(content.replace(/-/g, '+').replace(/_/g, '/'));
+    content = new TextDecoder().decode(Uint8Array.from(content, c => c.charCodeAt(0)));
+  }
+  const profiles = [];
+  for (const line of content.split(/\r?\n/, 257).slice(0, 256)) {
+    const link = line.trim();
+    if (!link || link.length > 4096) continue;
+    try {
+      const profile = parseRealityLink(link);
+      profiles.push({link, label: profile.node + ':' + profile.port});
+      if (profiles.length === 32) break;
+    } catch { /* Skip incompatible entries in mixed subscriptions. */ }
+  }
+  if (!profiles.length) throw new Error('No compatible VLESS profiles');
+  return profiles;
+}
 if (typeof module !== 'undefined') {
   module.exports = parseRealityLink;
   module.exports.parseRealityInput = parseRealityInput;
+  module.exports.parseRealitySubscription = parseRealitySubscription;
 }

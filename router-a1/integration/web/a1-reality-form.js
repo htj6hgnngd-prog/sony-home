@@ -41,6 +41,67 @@ async function refresh(includeDomains = false) {
   state.textContent = labels[token] ?? 'Состояние клиента неизвестно.';
 }
 
+const subscription = document.getElementById('reality-subscription');
+const subscriptionChoices = document.getElementById('reality-subscription-choice');
+const subscriptionLoad = document.getElementById('reality-load-subscription');
+let subscriptionProfiles = [];
+
+async function fetchSubscription(url) {
+  const endpoint = new URL(url);
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.hash)
+    throw new Error('Unsupported subscription URL');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(endpoint, {credentials: 'omit', referrerPolicy: 'no-referrer',
+      redirect: 'error', cache: 'no-store', signal: controller.signal});
+    if (!response.ok || !response.body) throw new Error('Subscription unavailable');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let content = '';
+    let bytes = 0;
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) return content + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > 65536) throw new Error('Subscription too large');
+      content += decoder.decode(value, {stream: true});
+    }
+  } finally {
+    controller.abort();
+    clearTimeout(timeout);
+  }
+}
+
+subscriptionLoad.addEventListener('click', async () => {
+  subscriptionLoad.disabled = true;
+  subscriptionChoices.hidden = true;
+  const label = document.getElementById('reality-choice-label');
+  label.hidden = true;
+  subscriptionProfiles = [];
+  subscriptionChoices.replaceChildren();
+  try {
+    const supplied = subscription.value.trim();
+    const text = supplied.startsWith('https://') ? await fetchSubscription(supplied) : supplied;
+    subscriptionProfiles = parseRealitySubscription(text);
+    for (const [index, profile] of subscriptionProfiles.entries())
+      subscriptionChoices.add(new Option(profile.label, String(index)));
+    subscriptionChoices.hidden = false;
+    label.hidden = false;
+    input.value = subscriptionProfiles[0].link;
+    subscription.value = '';
+    result.textContent = 'Выберите сервер и сохраните его в один из четырёх профилей.';
+  } catch {
+    result.textContent = 'Список недоступен или не содержит совместимых профилей. Если провайдер блокирует загрузку из браузера, вставьте список VLESS-ссылок.';
+  } finally {
+    subscriptionLoad.disabled = false;
+  }
+});
+
+subscriptionChoices.addEventListener('change', () => {
+  input.value = subscriptionProfiles[Number(subscriptionChoices.value)]?.link ?? '';
+});
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const action = event.submitter?.value ?? 'save';

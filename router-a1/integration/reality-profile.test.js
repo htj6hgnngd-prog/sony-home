@@ -109,3 +109,12 @@ assert.throws(() => parseInput(JSON.stringify(sample)));
 delete stream.finalmask;
 assert.equal(parseInput(JSON.stringify(sample), true).fragment, false);
 console.log('5 Happ and FinalMask checks passed');
+
+const parseSubscription = parse.parseRealitySubscription;
+const links = [tests[0][0], tests[1][0]].join('\r\n');
+assert.equal(parseSubscription(links).length, 2);
+assert.equal(parseSubscription(Buffer.from(links).toString('base64url'))[0].link, tests[0][0]);
+assert.equal(parseSubscription('ss://example.test\n' + tests[0][0]).length, 1);
+assert.throws(() => parseSubscription('hysteria2://example.test'));
+assert.throws(() => parseSubscription('a'.repeat(65537)));
+console.log('5 subscription checks passed');
