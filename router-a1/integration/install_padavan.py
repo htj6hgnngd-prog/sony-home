@@ -69,6 +69,9 @@ def main():
     )
     install = "".join(f"\tinstall -D -m {mode} $(ROOTDIR)/.a1-reality/{src} $(ROMFSDIR)/{dst}\n"
                       for src, dst, mode in files)
+    # Compute once before exporting. GNU Make 4.4 otherwise expands the
+    # shell command while constructing that same command's environment.
+    replace_once(root / "Makefile", "FIRMWARE_MAXSIZE = ", "FIRMWARE_MAXSIZE := ")
     replace_once(root / "Makefile", hook, install + hook)
 
     rc = root / "user/rc"

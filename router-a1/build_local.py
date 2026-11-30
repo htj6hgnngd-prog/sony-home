@@ -35,7 +35,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     requirements = ("bash", "git", "make", "gcc", "autoconf", "automake", "bison", "flex", "gperf",
-                    "cmake", "fakeroot", "cpio", "help2man", "makeinfo", "node", "go", "zstd", "curl",
+                    "cmake", "gawk", "fakeroot", "cpio", "help2man", "makeinfo", "node", "go", "zstd", "curl",
                     "qemu-mipsel", "readelf", "unsquashfs", "sudo")
     missing = [command for command in requirements if shutil.which(command) is None]
     if missing:
