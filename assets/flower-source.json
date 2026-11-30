@@ -1,0 +1,18 @@
+{
+  "source_url": "https://images.pexels.com/photos/37049023/pexels-photo-37049023.jpeg?cs=srgb&dl=pexels-veronika-andrews-2153322013-37049023.jpg&fm=jpg",
+  "source_sha256": "f9ee401f5dc120484ac728e2d25ce7fb0b05c8f21050ada8bb413343aae961f6",
+  "source_dimensions": [
+    7270,
+    4602
+  ],
+  "output_dimensions": [
+    3840,
+    2160
+  ],
+  "assets": {
+    "flower_night.webp": "1dbfd40b60b83c86fedb6ff5ce294f6a644165b0fb8463478d9c89fe60ba3833",
+    "flower_day.webp": "a20b33f65ecfa6a0c3b5e0d33e76d0843793903ebb681f92683cea8620065df0",
+    "glass_night.webp": "7b5204f8269a3dee19fd8a6c17c6437c4869518297fb96513316053bfc82826c",
+    "glass_day.webp": "1d9a28296f103ae5e9c13c4dea253416abcbc5329927b80adbfd1e7b6a27f574"
+  }
+}
