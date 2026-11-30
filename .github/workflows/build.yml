@@ -15,7 +15,7 @@ jobs:
     permissions:
       contents: write
     env:
-      TAG: flower-glass-v0.4.3
+      TAG: flower-glass-v0.4.4
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +65,7 @@ jobs:
           "$buildtools/apksigner" sign --ks "$RUNNER_TEMP/flower-key.p12" --ks-pass pass:android --out dist/FlowerGlass.apk app/build/outputs/apk/release/app-release-unsigned.apk
           "$buildtools/apksigner" verify --verbose --print-certs dist/FlowerGlass.apk
           "$buildtools/aapt" dump badging dist/FlowerGlass.apk > dist/apk-info.txt
-          grep -F "package: name='local.sony.home.flower.glass' versionCode='8' versionName='0.4.3'" dist/apk-info.txt
+          grep -F "package: name='local.sony.home.flower.glass' versionCode='9' versionName='0.4.4'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
           unzip -Z1 dist/FlowerGlass.apk > dist/apk-entries.txt
           for entry in classes.dex assets/Manrope.ttf; do
@@ -109,5 +109,5 @@ jobs:
             exit 0
           fi
           cp scripts/install-ish.sh dist/install-ish.sh
-          (cd dist && zip -q -X Flower-Glass-0.4.3.zip FlowerGlass.apk install-ish.sh && sha256sum Flower-Glass-0.4.3.zip > Flower-Glass-0.4.3.zip.sha256)
-          gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Flower Glass 0.4.3" --notes 'Android TV 9. Includes the signed APK and the iSH installer. The installer opens the launcher before asking whether to assign HOME.' dist/Flower-Glass-0.4.3.zip dist/Flower-Glass-0.4.3.zip.sha256 captures/day.png captures/night.png
+          (cd dist && zip -q -X Flower-Glass-0.4.4.zip FlowerGlass.apk install-ish.sh && sha256sum Flower-Glass-0.4.4.zip > Flower-Glass-0.4.4.zip.sha256)
+          gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Flower Glass 0.4.4" --notes 'Android TV 9. Includes the signed APK and the iSH installer. The installer opens the launcher before asking whether to assign HOME.' dist/Flower-Glass-0.4.4.zip dist/Flower-Glass-0.4.4.zip.sha256 captures/day.png captures/night.png

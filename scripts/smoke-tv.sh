@@ -45,6 +45,9 @@ capture day-motion
 adb shell input keyevent KEYCODE_DPAD_RIGHT
 sleep 0.4
 capture focus
+adb shell input keyevent KEYCODE_DPAD_DOWN KEYCODE_DPAD_UP
+sleep 0.5
+capture up-return
 adb shell input keyevent KEYCODE_DPAD_LEFT KEYCODE_DPAD_LEFT KEYCODE_DPAD_DOWN KEYCODE_DPAD_CENTER
 sleep 0.6
 capture apps
@@ -91,7 +94,13 @@ if adb logcat -d -s FlowerGlassMotion:I | grep -q 'draws='; then
   exit 1
 fi
 adb shell input keyevent KEYCODE_HOME
-sleep 2
+for attempt in $(seq 1 12); do
+  adb shell dumpsys window windows > "$output/from-settings.txt"
+  if grep 'mCurrentFocus' "$output/from-settings.txt" | grep -F "$pkg"; then break; fi
+  if [ "$attempt" = 12 ]; then echo 'HOME from settings did not focus Flower Glass'; exit 1; fi
+  sleep 0.6
+done
+capture after-home
 adb shell input keyevent KEYCODE_SLEEP
 sleep 2
 adb shell input keyevent KEYCODE_WAKEUP

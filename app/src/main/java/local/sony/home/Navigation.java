@@ -20,8 +20,8 @@ final class Navigation {
    while(r>=0&&r<rows.length&&rows[r]==0)r+=(key==19?-1:1);
    if(r<0||r>=rows.length)return index;
    int offset=4;for(int i=0;i<r;i++)offset+=rows[i];
-   // Proportional centers when moving between rows of different widths.
-   return offset+Math.min(rows[r]-1,(int)((col+.5)*rows[r]/rows[row]));
+   // Preserve the column when moving vertically. Clamp at the end of a shorter row.
+   return offset+Math.min(rows[r]-1,col);
   }
   return index;
  }

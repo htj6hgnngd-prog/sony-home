@@ -220,6 +220,13 @@ public class MainActivity extends Activity {
   if(home==null)return;
   if(has){immersive();home.startFrames();}else home.stopFrames();
  }
+ @Override public boolean dispatchKeyEvent(KeyEvent event){
+  if(event.getKeyCode()==KeyEvent.KEYCODE_HOME){
+   if(event.getAction()==KeyEvent.ACTION_UP)resetHome();
+   return true;
+  }
+  return super.dispatchKeyEvent(event);
+ }
  @Override public void onBackPressed(){resetHome();}
  private void resetHome(){
   if(home==null)return;
