@@ -3,5 +3,7 @@ android {
  namespace 'local.sony.home'
  compileSdk 35
  defaultConfig { applicationId 'local.sony.home.flower.glass'; minSdk 26; targetSdk 28; versionCode 8; versionName '0.4.3' }
+ // This build is sideloaded on Android TV 9. The Play target API policy does not apply.
+ lint { disable += 'ExpiredTargetSdkVersion' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
