@@ -13,7 +13,8 @@ activity="$pkg/local.sony.home.MainActivity"
 adb shell 'getprop ro.build.version.sdk' | tr -d '\r' | grep -qx 28
 adb shell settings put global auto_time 0
 adb shell settings put system screen_off_timeout 2147483647
-adb shell wm size 1920x1080
+adb shell wm size reset
+adb shell wm size
 adb install -r -g "$apk"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
@@ -23,7 +24,7 @@ trap 'if [[ "$previous" == */* && "$previous" != android/* ]]; then adb shell cm
 
 set_clock() {
   local target=$1
-  adb shell date -u "$target" || adb shell "su 0 date -u '$target'"
+  adb shell "su 0 date -u '$target'"
 }
 launch() { adb shell am start -W -n "$activity" | tee -a "$output/launch.txt"; }
 capture() { adb exec-out screencap -p > "$output/$1.png"; }
@@ -42,10 +43,17 @@ adb shell input keyevent KEYCODE_DPAD_LEFT KEYCODE_DPAD_LEFT KEYCODE_DPAD_DOWN K
 sleep 0.6
 capture apps
 adb shell input keyevent KEYCODE_BACK
-adb shell cmd package set-home-activity --user 0 "$activity" | grep -iq success
+adb shell cmd package set-home-activity --user 0 "$activity" | tee "$output/set-home.txt"
+grep -iq success "$output/set-home.txt"
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tee "$output/resolved-home.txt"
+grep -Fq "$pkg" "$output/resolved-home.txt"
 adb shell input keyevent KEYCODE_HOME
-sleep 1
-adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$pkg"
+for attempt in $(seq 1 12); do
+  adb shell dumpsys window windows > "$output/current-window.txt"
+  if grep 'mCurrentFocus' "$output/current-window.txt" | grep -F "$pkg"; then break; fi
+  if [ "$attempt" = 12 ]; then echo 'HOME did not focus Flower Glass'; exit 1; fi
+  sleep 0.6
+done
 set_clock 113017102026.00
 sleep 9
 capture night

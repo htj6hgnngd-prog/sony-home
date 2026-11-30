@@ -75,12 +75,13 @@ jobs:
           api-level: 28
           emulator-boot-timeout: 180
           target: android-tv
+          profile: tv_1080p
           arch: x86
           cores: 2
           ram-size: 1536M
           disk-size: 1536M
           disable-animations: false
-          emulator-options: '-no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -no-metrics'
+          emulator-options: '-no-window -gpu swiftshader_indirect -skin 1920x1080 -no-audio -no-boot-anim -no-snapshot -no-metrics'
           script: bash scripts/smoke-tv.sh dist/FlowerGlass.apk captures
       - uses: actions/upload-artifact@v4
         if: always()
