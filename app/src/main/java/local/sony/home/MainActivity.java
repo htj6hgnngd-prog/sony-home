@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
   void brand(Canvas c,int i,float x,float y,float s){
    c.save();c.translate(x,y);c.scale(s,s);
    if(i==0){round(c,-40,-27,80,54,15,0xffff1433);solid(-1);Path t=new Path();t.moveTo(-8,-13);t.lineTo(16,0);t.lineTo(-8,13);t.close();c.drawPath(t,p);}
-   else if(i==1){round(c,-33,-33,66,66,17,0xff0077ff);text(c,"VK",0,15,39,-1,Paint.Align.CENTER);}
+   else if(i==1){round(c,-33,-33,66,66,17,0xff0077ff);solid(-1);Path v=new Path();v.moveTo(-25,-14);v.lineTo(-16,-14);v.cubicTo(-15,0,-10,6,-3,8);v.lineTo(-3,-14);v.lineTo(5,-14);v.lineTo(5,-2);v.cubicTo(12,-3,17,-8,20,-14);v.lineTo(29,-14);v.cubicTo(25,-3,19,1,14,4);v.cubicTo(21,8,25,12,30,17);v.lineTo(20,17);v.cubicTo(15,10,10,7,5,7);v.lineTo(5,17);v.lineTo(-2,17);v.cubicTo(-16,17,-25,4,-25,-14);v.close();c.drawPath(v,p);}
    else if(i==2){text(c,"R",0,23,67,-1,Paint.Align.CENTER);solid(0xfff23154);c.drawCircle(25,-25,7,p);}
    else symbol(c,6,0,0,1.35f);
    c.restore();
