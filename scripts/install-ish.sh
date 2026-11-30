@@ -64,17 +64,18 @@ if [ "$(current_home)" != "$previous" ]; then
     echo 'Назначение HOME отменено: изменился текущий обработчик.' >&2
     exit 1
 fi
-printf 'Android TV сохраняет системный HOME. Временно отключить только его главный экран? [y/N] '
+printf 'Android TV сохраняет системный HOME. Временно отключить прежний лаунчер для этого пользователя? [y/N] '
 if ! confirm; then exit; fi
 if ! tv shell dumpsys window windows | grep 'mCurrentFocus' | grep -Fq "local.sony.home.flower.glass"; then
     echo 'Откройте Flower Glass и убедитесь, что он на экране перед сменой HOME.' >&2
     exit 1
 fi
 show_restore
-printf '%s\n' "$previous" > "$storage/suspended-home"
+previous_package=${previous%%/*}
+printf '%s\n' "$previous_package" > "$storage/suspended-home"
 trap 'restore_home || true' EXIT
 trap 'exit 1' INT TERM
-tv shell pm disable --user 0 "$previous"
+tv shell pm disable-user --user 0 "$previous_package"
 if ! set_home "$launcher"; then
     echo 'Android TV не подтвердил новый HOME. Возвращаю прежнюю оболочку.' >&2
     exit 1

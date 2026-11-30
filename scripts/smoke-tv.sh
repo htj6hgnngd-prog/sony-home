@@ -23,7 +23,7 @@ previous=$(adb shell cmd package resolve-activity --brief -a android.intent.acti
 suspended=false
 restore() {
   if [[ "$previous" != */* || "$previous" == android/* ]]; then return; fi
-  if "$suspended"; then adb shell pm enable --user 0 "$previous"; fi
+  if "$suspended"; then adb shell pm enable --user 0 "${previous%%/*}"; fi
   adb shell cmd package set-home-activity --user 0 "$previous"
 }
 trap restore EXIT
@@ -49,6 +49,11 @@ adb shell input keyevent KEYCODE_DPAD_LEFT KEYCODE_DPAD_LEFT KEYCODE_DPAD_DOWN K
 sleep 0.6
 capture apps
 adb shell input keyevent KEYCODE_BACK
+set_clock 113017102026.00
+sleep 9
+capture night
+sleep 4
+capture night-motion
 adb shell dumpsys window windows > "$output/before-home.txt"
 grep 'mCurrentFocus' "$output/before-home.txt" | grep -F "$pkg"
 adb shell cmd package set-home-activity --user 0 "$activity" | tee "$output/set-home.txt"
@@ -61,7 +66,7 @@ if ! grep -Fq "$pkg" "$output/resolved-home.txt"; then
   [[ "$previous" == */* && "$previous" != android/* ]]
   grep -Fxq "$previous" <(tr -d '\r' < "$output/resolved-home.txt")
   suspended=true
-  adb shell pm disable --user 0 "$previous"
+  adb shell pm disable-user --user 0 "${previous%%/*}"
   adb shell cmd package set-home-activity --user 0 "$activity"
   resolve_home | tee "$output/resolved-home.txt"
   grep -Fq "$pkg" "$output/resolved-home.txt"
@@ -73,11 +78,6 @@ for attempt in $(seq 1 12); do
   if [ "$attempt" = 12 ]; then echo 'HOME did not focus Flower Glass'; exit 1; fi
   sleep 0.6
 done
-set_clock 113017102026.00
-sleep 9
-capture night
-sleep 4
-capture night-motion
 adb shell dumpsys meminfo "$pkg" > "$output/meminfo.txt"
 adb shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
 adb logcat -d -s FlowerGlassMotion:I > "$output/frames.txt"
