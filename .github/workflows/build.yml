@@ -14,6 +14,7 @@ jobs:
           gradle-version: '8.9'
       - run: javac -d /tmp/nav tests/NavigationTest.java app/src/main/java/local/sony/home/Navigation.java && java -cp /tmp/nav local.sony.home.NavigationTest
       - run: javac -d /tmp/flower tests/FlowerGlassTest.java app/src/main/java/local/sony/home/MotionSpec.java app/src/main/java/local/sony/home/ContinueRow.java && java -cp /tmp/flower local.sony.home.FlowerGlassTest
+      - run: javac -d /tmp/theme tests/ThemeScheduleTest.java app/src/main/java/local/sony/home/ThemeSchedule.java && java -Duser.timezone=Europe/Amsterdam -cp /tmp/theme local.sony.home.ThemeScheduleTest
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
