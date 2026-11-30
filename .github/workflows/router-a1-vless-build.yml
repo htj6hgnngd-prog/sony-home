@@ -1,0 +1,167 @@
+name: RT-N11P A1 legacy kernel VLESS client
+on:
+  push:
+    branches: [rt-n11p-a1]
+    paths:
+      - '.github/workflows/router-a1-vless-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: socketboi/lite-client
+          ref: 9c51d11cdc9683a99d778d1b9c46830123782ea4
+          path: lite
+          persist-credentials: false
+      - name: Test and adapt random source for Linux 3.4
+        working-directory: lite
+        shell: bash
+        run: |
+          set -eu
+          cat > /tmp/rnd-test.c <<'EOF'
+          #include "core/rnd.h"
+          #include <errno.h>
+          #include <stddef.h>
+          #include <sys/types.h>
+          #include <string.h>
+          ssize_t __wrap_getrandom(void *b, size_t n, unsigned int flags) {
+              (void)b; (void)n; (void)flags;
+              errno = ENOSYS;
+              return -1;
+          }
+          int main(void) {
+              unsigned char b[32];
+              memset(b, 0, sizeof b);
+              return lc_rnd(b, sizeof b) == 0 ? 0 : 1;
+          }
+          EOF
+          gcc -Isrc -pthread /tmp/rnd-test.c src/core/rnd.c -Wl,--wrap=getrandom -o /tmp/rnd-test
+          if /tmp/rnd-test; then echo "Expected upstream ENOSYS failure not reproduced"; exit 1; fi
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/core/rnd.c')
+          s=p.read_text()
+          s=s.replace('#include <sys/random.h>', '''#include <sys/random.h>
+          #include <fcntl.h>
+          #include <unistd.h>
+          #include <pthread.h>
+
+          /* Older Linux lacks getrandom. Wait for kernel entropy before using
+           * urandom; never fall back to a userspace PRNG. */
+          static pthread_once_t legacy_entropy_once = PTHREAD_ONCE_INIT;
+          static int legacy_entropy_ready;
+          static void legacy_entropy_init(void)
+          {
+              unsigned char byte;
+              int fd = open("/dev/random", O_RDONLY | O_CLOEXEC);
+              if (fd < 0) return;
+              ssize_t r;
+              do { r = read(fd, &byte, 1); } while (r < 0 && errno == EINTR);
+              close(fd);
+              legacy_entropy_ready = (r == 1);
+          }
+          static int legacy_rnd(uint8_t *out, size_t n)
+          {
+              if (pthread_once(&legacy_entropy_once, legacy_entropy_init) ||
+                  !legacy_entropy_ready) return -1;
+              int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+              if (fd < 0) return -1;
+              while (n) {
+                  ssize_t r = read(fd, out, n);
+                  if (r < 0 && errno == EINTR) continue;
+                  if (r <= 0) { close(fd); return -1; }
+                  out += (size_t)r;
+                  n -= (size_t)r;
+              }
+              close(fd);
+              return 0;
+          }''')
+          old='''            if (errno == EINTR)
+                          continue;
+                      return -1;'''
+          # Match the actual indentation from pinned upstream.
+          old='            if (errno == EINTR)\n                continue;\n            return -1;'
+          new='            if (errno == EINTR)\n                continue;\n            if (errno == ENOSYS)\n                return legacy_rnd(out + done, n - done);\n            return -1;'
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          s=s.replace('        done += (size_t)r;', '        if (r == 0) return -1;\n        done += (size_t)r;',1)
+          p.write_text(s)
+          p=Path('src/cmd/lc-tunnel/main.c')
+          s=p.read_text()
+          old='static session *session_new(void)\n{'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,old+'\n    if (session_count >= 16) return NULL;',1))
+          PY
+          gcc -Isrc -pthread /tmp/rnd-test.c src/core/rnd.c -Wl,--wrap=getrandom -o /tmp/rnd-test
+          timeout 15 /tmp/rnd-test
+          echo 'Legacy ENOSYS regression: PASS'
+          git diff --check
+          git diff > ../legacy-client.patch
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Download pinned MIPS toolchain
+        shell: bash
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y zstd qemu-user binutils
+          file=openwrt-toolchain-24.10.8-ramips-mt7620_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+          curl --fail --location --retry 3 "https://archive.openwrt.org/releases/24.10.8/targets/ramips/mt7620/$file" -o "$file"
+          echo "a10eb24964c806039e36e6099f8c7880fe22e0b974fce17db76eb6a4ce90abda  $file" | sha256sum -c -
+          tar --zstd -xf "$file"
+          gccpath=$(find "$PWD" -type f -name mipsel-openwrt-linux-musl-gcc -print -quit)
+          if [ -z "$gccpath" ]; then gccpath=$(find "$PWD" -name mipsel-openwrt-linux-musl-gcc -print -quit); fi
+          test -n "$gccpath"
+          echo "MIPS_PREFIX=$PWD/$(realpath --relative-to="$PWD" "$(dirname "$gccpath")")/mipsel-openwrt-linux-musl-" >> "$GITHUB_ENV"
+          echo "STAGING_DIR=$(dirname "$(dirname "$gccpath")")" >> "$GITHUB_ENV"
+      - name: Fetch pinned REALITY dependencies
+        working-directory: lite
+        shell: bash
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          import subprocess,tempfile,urllib.request
+          pins = {p[0]:(p[1],p[2]) for line in Path('tools/vendor/fetch.sh').read_text().splitlines() if len(p:=line.split())>=3 and p[1].startswith('https://github.com/')}
+          def fetch(name):
+              url,rev=pins[name]
+              target=Path('vendor')/name
+              target.mkdir(parents=True,exist_ok=False)
+              with urllib.request.urlopen('https://codeload.github.com/'+url.removeprefix('https://github.com/')+'/tar.gz/'+rev,timeout=120) as response,tempfile.TemporaryFile() as archive:
+                  while chunk:=response.read(1<<20): archive.write(chunk)
+                  archive.seek(0)
+                  subprocess.run(['tar','-xzf','-','--strip-components=1','-C',str(target)],stdin=archive,check=True)
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(fetch,('brotli','mbedtls','mlkem-native','nghttp2','zlib','zstd')))
+          PY
+      - name: Cross-compile static REALITY client
+        working-directory: lite
+        shell: bash
+        run: |
+          set -eu
+          make -j4 -C vendor/mbedtls/library CC="$MIPS_PREFIX"gcc AR="$MIPS_PREFIX"ar CFLAGS='-Os -ffunction-sections -fdata-sections -fPIC' libmbedcrypto.a
+          (cd vendor/zlib; CHOST=mipsel-openwrt-linux-musl CC="$MIPS_PREFIX"gcc AR="$MIPS_PREFIX"ar RANLIB="$MIPS_PREFIX"ranlib CFLAGS='-Os -ffunction-sections -fdata-sections -fPIC' ./configure --static; make -j4 libz.a)
+          GOTOOLCHAIN=local GOPROXY=off make -j4 BUILD=build-a1 HYSTERIA=0 QUIC_GEN= GO127="$(command -v go)" LC_VERSION=9c51d11cdc96-a1-linux34 CC="$MIPS_PREFIX"gcc MBEDTLS_INC=vendor/mbedtls/include ZLIB_INC=vendor/zlib MBEDTLS_LIB=vendor/mbedtls/library EXTRA_LDFLAGS='-Lvendor/zlib -static -no-pie' build-a1/lc-tunnel
+          mkdir -p ../candidate
+          "$MIPS_PREFIX"strip -o ../candidate/lc-tunnel build-a1/lc-tunnel
+          readelf -h -l ../candidate/lc-tunnel | tee ../candidate/elf.txt
+          ! readelf -l ../candidate/lc-tunnel | grep -q INTERP
+          cp ../legacy-client.patch ../candidate/
+          cp LICENSE ../candidate/
+          test "$(stat -c %s ../candidate/lc-tunnel)" -lt 2000000
+          qemu-mipsel ../candidate/lc-tunnel --help > ../candidate/help.txt 2>&1 || test "$?" -eq 2
+          (cd ../candidate && sha256sum lc-tunnel > SHA256SUMS)
+          printf '%s\n' 'Experimental standalone client; no firmware image, no physical router test, no real Linux 3.4 handshake or provider profile qualification.' > ../candidate/STATUS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rt-n11p-a1-legacy-vless-client
+          path: candidate/
+          if-no-files-found: error
