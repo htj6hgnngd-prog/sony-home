@@ -55,6 +55,7 @@ jobs:
           set -eu
           node router-a1/integration/reality-profile.test.js
           python3 router-a1/integration/profile-store.test.py
+          python3 router-a1/integration/web-save.test.py
           PYTHONDONTWRITEBYTECODE=1 python3 router-a1/verify_trx.test.py
           sh -n router-a1/integration/a1-reality
           (cd client && sha256sum -c SHA256SUMS)
