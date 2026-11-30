@@ -13,18 +13,29 @@ current_home() {
         tr -d '\r' | tail -n 1
 }
 set_home() {
-    tv shell cmd package set-home-activity --user 0 "$1" | grep -iq success
+    tv shell cmd package set-home-activity --user 0 "$1" 2>&1
     test "$(current_home)" = "$1"
 }
-if [ "${1:-}" = --restore ]; then
-    previous=$(cat "$storage/previous-home")
-    case "$previous" in */*) ;; *) echo 'Предыдущая оболочка не записана.'; exit 1 ;; esac
-    if set_home "$previous"; then
-        tv shell input keyevent KEYCODE_HOME
-    else
-        echo 'Телевизор не подтвердил восстановление оболочки.' >&2
-        exit 1
+restore_home() {
+    previous=$(cat "$storage/previous-home") || return 1
+    case "$previous" in */*) ;; *) return 1 ;; esac
+    if [ -s "$storage/suspended-home" ]; then
+        suspended=$(cat "$storage/suspended-home")
+        tv shell pm enable --user 0 "$suspended" || return 1
+        rm -f "$storage/suspended-home"
     fi
+    set_home "$previous" || return 1
+    tv shell input keyevent KEYCODE_HOME
+}
+show_restore() {
+    printf 'Команда возврата прежней оболочки\nsh "%s/install.sh" --restore\n' "$storage"
+}
+confirm() {
+    read -r answer || answer=
+    case "$answer" in y|Y|yes|YES|д|Д|да|Да) return 0 ;; *) return 1 ;; esac
+}
+if [ "${1:-}" = --restore ]; then
+    restore_home || { echo 'Телевизор не подтвердил восстановление оболочки.' >&2; exit 1; }
     exit
 fi
 previous=$(current_home)
@@ -41,15 +52,32 @@ if [ ! -s "$storage/previous-home" ]; then
     exit
 fi
 printf 'После проверки назначить Flower Glass на HOME? [y/N] '
-read -r answer || answer=
-case "$answer" in y|Y|yes|YES|д|Д|да|Да)
-    if set_home "$launcher"; then
-        tv shell input keyevent KEYCODE_HOME
-        printf 'Команда возврата прежней оболочки\nsh "%s/install.sh" --restore\n' "$storage"
-    else
-        restore=$(cat "$storage/previous-home")
-        set_home "$restore" || true
-        echo 'Телевизор не подтвердил назначение Flower Glass.' >&2
-        exit 1
-    fi ;;
-esac
+if ! confirm; then exit; fi
+if set_home "$launcher"; then
+    tv shell input keyevent KEYCODE_HOME
+    show_restore
+    exit
+fi
+previous=$(cat "$storage/previous-home")
+if [ "$(current_home)" != "$previous" ]; then
+    restore_home || true
+    echo 'Назначение HOME отменено: изменился текущий обработчик.' >&2
+    exit 1
+fi
+printf 'Android TV сохраняет системный HOME. Временно отключить только его главный экран? [y/N] '
+if ! confirm; then exit; fi
+if ! tv shell dumpsys window windows | grep 'mCurrentFocus' | grep -Fq "local.sony.home.flower.glass"; then
+    echo 'Откройте Flower Glass и убедитесь, что он на экране перед сменой HOME.' >&2
+    exit 1
+fi
+show_restore
+printf '%s\n' "$previous" > "$storage/suspended-home"
+trap 'restore_home || true' EXIT
+trap 'exit 1' INT TERM
+tv shell pm disable --user 0 "$previous"
+if ! set_home "$launcher"; then
+    echo 'Android TV не подтвердил новый HOME. Возвращаю прежнюю оболочку.' >&2
+    exit 1
+fi
+tv shell input keyevent KEYCODE_HOME
+trap - EXIT INT TERM

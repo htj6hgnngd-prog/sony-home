@@ -42,6 +42,16 @@ jobs:
           python tests/test_app_mapping.py
           bash -n scripts/smoke-tv.sh
           sh -n scripts/install-ish.sh
+      - name: Store verified photographic resources
+        if: github.ref == 'refs/heads/flower-glass'
+        run: |
+          git add app/src/main/res/drawable-nodpi/{flower,glass}_*.webp assets/flower-source.json docs/previews/preview-{day,night}.jpg
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Store verified 4K Flower Glass resources"
+            git push origin HEAD:flower-glass
+          fi
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
@@ -91,19 +101,12 @@ jobs:
             captures/
             dist/apk-info.txt
             dist/apk-entries.txt
-      - name: Commit checked assets and publish the tested APK
+      - name: Publish the tested APK
         if: github.ref == 'refs/heads/flower-glass'
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG is already published. Change the release version to publish a new APK."
             exit 0
-          fi
-          git add app/src/main/res/drawable-nodpi/{flower,glass}_*.webp assets/flower-source.json docs/previews/preview-{day,night}.jpg
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Store verified 4K Flower Glass resources"
-            git push origin HEAD:flower-glass
           fi
           cp scripts/install-ish.sh dist/install-ish.sh
           (cd dist && zip -q -X Flower-Glass-0.4.3.zip FlowerGlass.apk install-ish.sh && sha256sum Flower-Glass-0.4.3.zip > Flower-Glass-0.4.3.zip.sha256)

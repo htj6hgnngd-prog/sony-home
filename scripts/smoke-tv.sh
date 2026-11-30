@@ -20,7 +20,13 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb logcat -c
 previous=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -n 1)
-trap 'if [[ "$previous" == */* && "$previous" != android/* ]]; then adb shell cmd package set-home-activity --user 0 "$previous" || true; fi' EXIT
+suspended=false
+restore() {
+  if [[ "$previous" != */* || "$previous" == android/* ]]; then return; fi
+  if "$suspended"; then adb shell pm enable --user 0 "$previous"; fi
+  adb shell cmd package set-home-activity --user 0 "$previous"
+}
+trap restore EXIT
 
 set_clock() {
   local target=$1
@@ -43,10 +49,23 @@ adb shell input keyevent KEYCODE_DPAD_LEFT KEYCODE_DPAD_LEFT KEYCODE_DPAD_DOWN K
 sleep 0.6
 capture apps
 adb shell input keyevent KEYCODE_BACK
+adb shell dumpsys window windows > "$output/before-home.txt"
+grep 'mCurrentFocus' "$output/before-home.txt" | grep -F "$pkg"
 adb shell cmd package set-home-activity --user 0 "$activity" | tee "$output/set-home.txt"
 grep -iq success "$output/set-home.txt"
-adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tee "$output/resolved-home.txt"
-grep -Fq "$pkg" "$output/resolved-home.txt"
+resolve_home() {
+  adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+}
+resolve_home | tee "$output/resolved-home.txt"
+if ! grep -Fq "$pkg" "$output/resolved-home.txt"; then
+  [[ "$previous" == */* && "$previous" != android/* ]]
+  grep -Fxq "$previous" <(tr -d '\r' < "$output/resolved-home.txt")
+  suspended=true
+  adb shell pm disable --user 0 "$previous"
+  adb shell cmd package set-home-activity --user 0 "$activity"
+  resolve_home | tee "$output/resolved-home.txt"
+  grep -Fq "$pkg" "$output/resolved-home.txt"
+fi
 adb shell input keyevent KEYCODE_HOME
 for attempt in $(seq 1 12); do
   adb shell dumpsys window windows > "$output/current-window.txt"
@@ -81,6 +100,9 @@ sleep 3
 capture wake
 adb logcat -d -b crash > "$output/crashes.txt"
 ! grep -q "Process: $pkg" "$output/crashes.txt"
+restore
+trap - EXIT
+resolve_home | tr -d '\r' | grep -Fx "$previous"
 python - "$output" <<'PY'
 from pathlib import Path
 from PIL import Image, ImageChops, ImageStat

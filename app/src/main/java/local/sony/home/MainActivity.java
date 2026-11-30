@@ -337,9 +337,9 @@ public class MainActivity extends Activity {
   }
   LinearGradient ridges(boolean dark){
    return new LinearGradient(0,0,MotionSpec.RIDGE_PITCH,0,
-    dark?new int[]{0x07500e22,0x00ffffff,0x12eac6cc,0x02ffffff,0x110c030a,0x07500e22}
-        :new int[]{0x080c0018,0x00ffffff,0x1feee4ff,0x04ffffff,0x130e031c,0x080c0018},
-    new float[]{0,.26f,.40f,.59f,.78f,1},Shader.TileMode.REPEAT);
+    dark?new int[]{0x0313070b,0x00ffffff,0x0deac6cc,0x00ffffff,0x060c030a,0x0313070b}
+        :new int[]{0x040c0018,0x00ffffff,0x19eee4ff,0x00ffffff,0x080e031c,0x040c0018},
+    new float[]{0,.34f,.41f,.50f,.74f,1},Shader.TileMode.REPEAT);
   }
   LinearGradient frost(boolean dark){
    return new LinearGradient(0,0,.12f,1,
