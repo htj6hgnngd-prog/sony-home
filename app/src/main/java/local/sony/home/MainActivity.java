@@ -14,6 +14,9 @@ import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.database.ContentObserver;
 import android.os.SystemClock;
 import android.net.Uri;
 import android.util.Log;
@@ -45,6 +48,25 @@ public class MainActivity extends Activity {
  private static final ZoneId MOSCOW=ZoneId.of("Europe/Moscow");
  private static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("EEE, d MMMM",new Locale("ru"));
  private final ExecutorService dataWorker=Executors.newFixedThreadPool(2);
+ private final ExecutorService historyWorker=Executors.newSingleThreadExecutor();
+ private final ExecutorService cleanupWorker=Executors.newSingleThreadExecutor();
+ private final HistoryRefreshGate historyGate=new HistoryRefreshGate();
+ private boolean historyObserving,cleaning;
+ private final Runnable historyChange=()->refreshInfo();
+ private final Runnable historyPoll=new Runnable(){
+  @Override public void run(){if(!resumed||isDestroyed())return;refreshInfo();home.postDelayed(this,8000);}
+ };
+ private final ContentObserver historyObserver=new ContentObserver(new Handler(Looper.getMainLooper())){
+  @Override public void onChange(boolean selfChange){if(resumed&&home!=null){home.removeCallbacks(historyChange);home.postDelayed(historyChange,350);}}
+ };
+ private void observeHistory(){
+  if(!resumed||historyObserving||checkSelfPermission(WatchNextReader.PERMISSION)!=PackageManager.PERMISSION_GRANTED)return;
+  try{getContentResolver().registerContentObserver(WatchNextReader.CONTENT_URI,true,historyObserver);historyObserving=true;}catch(RuntimeException ignored){}
+ }
+ private void stopHistory(){
+  home.removeCallbacks(historyChange);home.removeCallbacks(historyPoll);historyGate.cancelPending();
+  if(historyObserving){try{getContentResolver().unregisterContentObserver(historyObserver);}catch(RuntimeException ignored){}historyObserving=false;}
+ }
  private final Runnable statusUpdate=new Runnable(){
   @Override public void run(){
    if(!resumed)return;
@@ -61,7 +83,7 @@ public class MainActivity extends Activity {
  };
  private String temperature="—";
  private int weatherCode=-1;
- private boolean wifiActive,bluetoothActive,bluetoothConnected,bluetoothBroadcastConnected,readingHistory,loadingArt;
+ private boolean wifiActive,bluetoothActive,bluetoothConnected,bluetoothBroadcastConnected,loadingArt;
  private final BroadcastReceiver bluetoothUpdates=new BroadcastReceiver(){
   @Override public void onReceive(Context context,Intent intent){
    bluetoothBroadcastConnected=intent.getIntExtra(BluetoothAdapter.EXTRA_CONNECTION_STATE,
@@ -72,18 +94,20 @@ public class MainActivity extends Activity {
  };
  private long weatherRetryAt;
  private void refreshInfo(){
-  if(readingHistory||isDestroyed())return;
-  readingHistory=true;
-  dataWorker.execute(()->{
+  if(!resumed||home==null||isDestroyed()||!historyGate.begin())return;
+  historyWorker.execute(()->{
    List<ContinueRow.Item> items=WatchNextReader.read(this);
    runOnUiThread(()->{
-    if(isDestroyed())return;
-    readingHistory=false;
-    history=items;
-    home.historyOffset=Math.min(home.historyOffset,Math.max(0,items.size()-3));
-    if(home.focus>=4+home.visibleCount())home.focus=home.page==0?4:home.page;
+    boolean again=historyGate.finish();
+    if(isDestroyed()||!resumed)return;
+    if(items!=null&&!ContinueRow.sameContents(history,items)){
+     history=items;
+     home.historyOffset=Math.min(home.historyOffset,Math.max(0,items.size()-3));
+     if(home.focus>=4+home.visibleCount())home.focus=home.page==0?4:home.page;
+     home.invalidate();
+    }
     loadVisibleArt();
-    home.invalidate();
+    if(again)refreshInfo();
    });
   });
  }
@@ -170,7 +194,7 @@ public class MainActivity extends Activity {
  private static byte[] readBounded(InputStream in,int max)throws IOException{
   if(in==null)return null;ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>max)return null;out.write(buf,0,n);}return out.toByteArray();
  }
- @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==41)refreshInfo();}
+ @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==41){observeHistory();refreshInfo();}}
 
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
@@ -198,18 +222,24 @@ public class MainActivity extends Activity {
   immersive();
   home.refresh();
   statusUpdate.run();
+  observeHistory();
+  home.removeCallbacks(historyPoll);
+  home.postDelayed(historyPoll,8000);
   refreshInfo();
   home.startFrames();
  }
  @Override public void onPause(){
   resumed=false;
   home.removeCallbacks(statusUpdate);
+  stopHistory();
   home.stopFrames();
   super.onPause();
  }
  @Override public void onDestroy(){
   unregisterReceiver(bluetoothUpdates);
   dataWorker.shutdownNow();
+  historyWorker.shutdownNow();
+  cleanupWorker.shutdownNow();
   if(home!=null)home.textureWorker.shutdownNow();
   art.evictAll();
   super.onDestroy();
@@ -218,7 +248,7 @@ public class MainActivity extends Activity {
  @Override public void onWindowFocusChanged(boolean has){
   super.onWindowFocusChanged(has);
   if(home==null)return;
-  if(has){immersive();home.startFrames();}else home.stopFrames();
+  if(has){immersive();home.startFrames();refreshInfo();}else home.stopFrames();
  }
  @Override public boolean dispatchKeyEvent(KeyEvent event){
   if(event.getKeyCode()==KeyEvent.KEYCODE_HOME){
@@ -236,6 +266,7 @@ public class MainActivity extends Activity {
   home.offset=0;
   home.historyOffset=0;
   home.choosePlaystationInput=false;
+  refreshInfo();
   loadVisibleArt();
   home.invalidate();
  }
@@ -278,13 +309,49 @@ public class MainActivity extends Activity {
   home.switchPage(2);
   notice("Выберите HDMI для PlayStation");
  }
+ private List<ActivityManager.RunningAppProcessInfo> running(ActivityManager am){
+  try{return am.getRunningAppProcesses();}catch(RuntimeException denied){return null;}
+ }
+ private Set<String> visiblePackages(List<ActivityManager.RunningAppProcessInfo> processes,Set<String> targets){
+  if(processes==null)return null;
+  Set<String> result=new HashSet<>();
+  for(ActivityManager.RunningAppProcessInfo p:processes){
+   if(p.pkgList!=null)for(String pkg:p.pkgList)if(targets.contains(pkg))result.add(pkg);
+  }
+  return result;
+ }
+ private long availableMemory(ActivityManager am){
+  try{ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();am.getMemoryInfo(info);return info.availMem;}catch(RuntimeException denied){return -1;}
+ }
  private void clean(){
+  if(cleaning){notice("Очистка уже выполняется");return;}
   ActivityManager am=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
   if(am==null){notice("Очистка недоступна");return;}
-  int requests=0;
-  // Only media/browser packages. Never kill VPN, launcher, system or TV input.
-  for(String name:PACKAGES)try{am.killBackgroundProcesses(name);requests++;}catch(SecurityException ignored){}
-  notice(requests>0?"Запрос на закрытие фоновых медиаприложений отправлен":"Очистка недоступна");
+  cleaning=true;notice("Закрытие фоновых медиаприложений…");
+  cleanupWorker.execute(()->{
+   String report;
+   try{
+    Set<String> targets=new HashSet<>();
+    PackageManager pm=getPackageManager();
+    for(String name:PACKAGES)try{if(pm.getApplicationInfo(name,0).enabled)targets.add(name);}catch(PackageManager.NameNotFoundException ignored){}
+    List<ActivityManager.RunningAppProcessInfo> processes=running(am);
+    // Keep visible activities and foreground services, plus all non-allowlisted packages.
+    if(processes!=null)for(ActivityManager.RunningAppProcessInfo p:processes)
+     if(p.importance<=ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE&&p.pkgList!=null)
+      targets.removeAll(Arrays.asList(p.pkgList));
+    long before=availableMemory(am);
+    int attempts=0;Set<String> requested=new HashSet<>();
+    for(String name:targets)try{am.killBackgroundProcesses(name);requested.add(name);attempts++;}catch(RuntimeException ignored){}
+    Set<String> seenBefore=visiblePackages(processes,requested);
+    if(attempts>0)Thread.sleep(1200);
+    Set<String> seenAfter=visiblePackages(running(am),requested);
+    report=attempts==0&&!targets.isEmpty()?"Android не разрешил закрыть приложения":
+      CleanupReport.message(attempts,seenBefore,seenAfter,before,availableMemory(am));
+   }catch(InterruptedException interrupted){Thread.currentThread().interrupt();report="Очистка прервана";}
+    catch(RuntimeException denied){report="Очистка недоступна";}
+   final String result=report;
+   runOnUiThread(()->{cleaning=false;if(!isDestroyed()){if(resumed)Toast.makeText(this,result,Toast.LENGTH_LONG).show();refreshInfo();}});
+  });
  }
  private class HomeView extends View {
   final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG|Paint.DITHER_FLAG);

@@ -8,7 +8,7 @@ adb_cmd=$(command -v "${ADB_LOCAL:-adb}")
 serial=$("$adb_cmd" get-serialno)
 [[ "$serial" == emulator-* ]]
 adb() { "$adb_cmd" -s "$serial" "$@"; }
-pkg=local.sony.home.flower.glass
+pkg=local.sony.home.flower.glass.fix
 activity="$pkg/local.sony.home.MainActivity"
 adb shell 'getprop ro.build.version.sdk' | tr -d '\r' | grep -qx 28
 adb shell settings put global auto_time 0

@@ -28,3 +28,10 @@ assert Path("app/src/main/assets/Manrope.ttf").stat().st_size > 10000
 metadata = json.loads(Path("assets/flower-source.json").read_text())
 assert metadata["source_dimensions"] == [5046, 3456]
 print("UHD backgrounds, brand assets, install categories and Watch Next permission verified")
+
+assert "registerContentObserver(WatchNextReader.CONTENT_URI" in activity
+assert "unregisterContentObserver(historyObserver)" in activity
+assert "home.postDelayed(this,8000)" in activity and "historyWorker.execute" in activity
+assert "items!=null&&!ContinueRow.sameContents" in activity
+assert "cleanupWorker.execute" in activity and "availableMemory(am)" in activity
+assert "CleanupReport.message" in activity and "Thread.sleep(1200)" in activity

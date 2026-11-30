@@ -7,20 +7,22 @@ import android.net.Uri;
 import java.util.*;
 /** Run read() on a worker thread. No fabricated history or external service. */
 final class WatchNextReader {
+ static final Uri CONTENT_URI=Uri.parse("content://android.media.tv/watch_next_program");
  static final String PERMISSION="android.permission.READ_TV_LISTINGS";
  private static final Set<String> ALLOWED=new HashSet<>(Arrays.asList("com.google.android.youtube.tv","com.vk.tv","ru.rt.video.app.tv"));
  static List<ContinueRow.Item> read(Context c){
   ArrayList<ContinueRow.Item> out=new ArrayList<>();
   if(c.checkSelfPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED)return out;
-  try(Cursor q=c.getContentResolver().query(Uri.parse("content://android.media.tv/watch_next_program"),null,null,null,null)){
-   if(q!=null)while(q.moveToNext()){
+  try(Cursor q=c.getContentResolver().query(CONTENT_URI,null,null,null,null)){
+   if(q==null)return null;
+   while(q.moveToNext()){
     String pkg=str(q,"package_name"),uri=str(q,"intent_uri"),title=str(q,"title");
     if(!ALLOWED.contains(pkg)||num(q,"browsable",1)==0||num(q,"watch_next_type",-1)!=0)continue;
     if(uri==null||title==null||intentFor(pkg,uri)==null)continue;
     String art=str(q,"thumbnail_uri");if(art==null)art=str(q,"poster_art_uri");
     out.add(new ContinueRow.Item(pkg,uri,title,art,num(q,"last_engagement_time_utc_millis",0),num(q,"last_playback_position_millis",-1),num(q,"duration_millis",-1)));
    }
-  }catch(RuntimeException ignored){return Collections.emptyList();}
+  }catch(RuntimeException ignored){return null;}
   return ContinueRow.sorted(out);
  }
  static Intent intentFor(String pkg,String uri){

@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 target=192.168.1.252:5555
-launcher=local.sony.home.flower.glass/local.sony.home.MainActivity
-storage="${XDG_STATE_HOME:-$HOME/.local/state}/flower-glass"
+launcher=local.sony.home.flower.glass.fix/local.sony.home.MainActivity
+storage="${XDG_STATE_HOME:-$HOME/.local/state}/flower-glass-fix"
 mkdir -p "$storage"
 if ! command -v adb >/dev/null 2>&1; then apk add android-tools; fi
 adb connect "$target"
@@ -69,7 +69,7 @@ if [ "$(current_home)" != "$previous" ]; then
 fi
 printf 'Android TV сохраняет системный HOME. Временно отключить прежний лаунчер для этого пользователя? [y/N] '
 if ! confirm; then exit; fi
-if ! tv shell dumpsys window windows | grep 'mCurrentFocus' | grep -Fq "local.sony.home.flower.glass"; then
+if ! tv shell dumpsys window windows | grep 'mCurrentFocus' | grep -Fq "local.sony.home.flower.glass.fix"; then
     echo 'Откройте Flower Glass и убедитесь, что он на экране перед сменой HOME.' >&2
     exit 1
 fi

@@ -13,5 +13,12 @@ final class ContinueRow {
   for(Item i:items)if(i.pkg!=null&&i.uri!=null&&!i.uri.isEmpty()&&i.title!=null&&!i.title.trim().isEmpty()&&seen.add(i.pkg+"\n"+i.uri))result.add(i);
   return Collections.unmodifiableList(result);
  }
+ static boolean sameContents(List<Item> a,List<Item> b){
+  if(a.size()!=b.size())return false;
+  for(int n=0;n<a.size();n++){Item x=a.get(n),y=b.get(n);
+   if(!Objects.equals(x.pkg,y.pkg)||!Objects.equals(x.uri,y.uri)||!Objects.equals(x.title,y.title)||!Objects.equals(x.art,y.art)||x.time!=y.time||x.position!=y.position||x.duration!=y.duration)return false;
+  }
+  return true;
+ }
  static List<Item> visible(List<Item> items,int offset){int start=Math.max(0,Math.min(offset,Math.max(0,items.size()-WINDOW)));return items.subList(start,Math.min(items.size(),start+WINDOW));}
 }
