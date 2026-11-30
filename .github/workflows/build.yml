@@ -31,7 +31,7 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/apk-info.txt
-          grep -F "package: name='local.sony.home.flower'" /tmp/apk-info.txt
+          grep -F "package: name='local.sony.home.flower.motion'" /tmp/apk-info.txt
           grep -F "sdkVersion:'26'" /tmp/apk-info.txt
       - uses: actions/upload-artifact@v4
         with:

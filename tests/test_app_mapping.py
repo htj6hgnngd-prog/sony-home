@@ -7,10 +7,14 @@ for pkg in ["com.google.android.youtube.tv","com.vk.tv","ru.rt.video.app.tv","co
 assert "killBackgroundProcesses(name)" in src and "KILL_BACKGROUND_PROCESSES" in manifest
 assert "pm clear" not in src and "force-stop" not in src
 assert "setFixedSize(3840,2160)" in src and "o.inSampleSize=1" in src and "BitmapShader" in src
-assert "drawBitmapMesh" in src and "postDelayed(this,42)" in src and "stopFrames()" in src
+assert "drawBitmapMesh" in src and "postDelayed(this,Math.max(1,42-" in src and "stopFrames()" in src
 assert "WatchNextReader.read(this)" in src and "ContinueRow.visible(history,historyOffset)" in src
 assert "ThemeSchedule.isNight" in src and "0xffffe6ce" not in src and "text(c,rail[" not in src
 for theme in ["day","night"]:
     assert Image.open(f"app/src/main/res/drawable-nodpi/flower_{theme}.webp").size==(3840,2160)
     assert Image.open(f"app/src/main/res/drawable-nodpi/glass_{theme}.webp").size==(960,540)
 print("Full-resolution resources, rendering, actual history and safe cleanup checks passed")
+
+assert "MotionSpec.refractionX" in src and "ridge.setLocalMatrix" in src
+assert "postedFrames++" in src and "FlowerGlassMotion" in src
+assert "phase*13" not in src

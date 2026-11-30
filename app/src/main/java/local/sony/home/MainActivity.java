@@ -115,12 +115,18 @@ public class MainActivity extends Activity {
   final Paint p=new Paint(7); final RectF rect=new RectF(); Bitmap bg,glassTexture; boolean night=false,surfaceReady=false;
   final ArrayList<ResolveInfo> apps=new ArrayList<>(); final ArrayList<Drawable> appIcons=new ArrayList<>(); final ArrayList<TvInputInfo> sources=new ArrayList<>();
   final String[] rail={"Главная","Приложения","Входы","Настройки"};
-  final Runnable tick=new Runnable(){public void run(){if(!resumed||!surfaceReady)return;renderFrame();postDelayed(this,42);}};
+  final Runnable tick=new Runnable(){public void run(){if(!resumed||!surfaceReady)return;long before=SystemClock.uptimeMillis();renderFrame();if(resumed&&surfaceReady)postDelayed(this,Math.max(1,42-(SystemClock.uptimeMillis()-before)));}};
+  long postedFrames=0,frameWindowStart=0,frameWindowCount=0;boolean softwareCanvas=false;
+  LinearGradient dayRidges,nightRidges;final Matrix ridgeMatrix=new Matrix();
+  double frameOffset=0;
   final long started=SystemClock.uptimeMillis(); long focusAt=started; int prevFocus=4,page=0,focus=4,offset=0,historyOffset=0;
-  final float[] mesh=new float[(129)*2*2]; int activeW=0,activeH=0;
+  final float[] mesh=new float[(MotionSpec.MESH_COLUMNS+1)*2*2]; int activeW=0,activeH=0;
   HomeView(){
    super(MainActivity.this);setFocusable(true);setFocusableInTouchMode(true);getHolder().addCallback(this);
    getHolder().setFixedSize(3840,2160);
+   float[] stops={0f,.12f,.29f,.48f,.65f,.82f,1f};
+   dayRidges=new LinearGradient(0,0,MotionSpec.RIDGE_PITCH,0,new int[]{0x30000000,0x04ffffff,0x58ffffff,0x0affffff,0x25000000,0x09000000,0x30000000},stops,Shader.TileMode.REPEAT);
+   nightRidges=new LinearGradient(0,0,MotionSpec.RIDGE_PITCH,0,new int[]{0x26000000,0x04ffffff,0x38efd4c9,0x03ffffff,0x20000000,0x08000000,0x26000000},stops,Shader.TileMode.REPEAT);
    loadTheme(ThemeSchedule.isNight(Instant.now()));
   }
   void loadTheme(boolean n){
@@ -129,15 +135,24 @@ public class MainActivity extends Activity {
    BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=1;o.inScaled=false;
    try{bg=BitmapFactory.decodeResource(getResources(),n?R.drawable.flower_night:R.drawable.flower_day,o);glassTexture=BitmapFactory.decodeResource(getResources(),n?R.drawable.glass_night:R.drawable.glass_day,o);}catch(OutOfMemoryError e){bg=null;glassTexture=null;Log.e("FlowerGlass","Texture memory unavailable",e);}
   }
-  @Override public void surfaceCreated(SurfaceHolder h){surfaceReady=true;startFrames();}
+  @Override public void surfaceCreated(SurfaceHolder h){surfaceReady=true;softwareCanvas=false;frameWindowStart=0;frameWindowCount=0;startFrames();}
   @Override public void surfaceChanged(SurfaceHolder h,int format,int w,int he){activeW=w;activeH=he;Log.i("FlowerGlass","Surface "+w+"x"+he);startFrames();}
   @Override public void surfaceDestroyed(SurfaceHolder h){surfaceReady=false;stopFrames();}
-  void startFrames(){removeCallbacks(tick);if(resumed&&surfaceReady)post(tick);}
+  void startFrames(){removeCallbacks(tick);if(resumed&&surfaceReady){frameWindowStart=SystemClock.uptimeMillis();frameWindowCount=0;post(tick);}}
   void stopFrames(){removeCallbacks(tick);}
   void renderFrame(){
    boolean next=ThemeSchedule.isNight(Instant.now());if(next!=night)loadTheme(next);
-   Canvas c=null;try{try{c=getHolder().lockHardwareCanvas();}catch(RuntimeException e){c=getHolder().lockCanvas();}if(c!=null)drawScene(c);}
-   catch(RuntimeException e){Log.e("FlowerGlass","Frame",e);}finally{if(c!=null)try{getHolder().unlockCanvasAndPost(c);}catch(RuntimeException ignored){}}
+   Canvas c=null;boolean drawn=false;frameOffset=MotionSpec.ridgeOffset(SystemClock.uptimeMillis()-started,night);
+   try{
+    if(!softwareCanvas)try{c=getHolder().lockHardwareCanvas();}catch(RuntimeException e){softwareCanvas=true;Log.w("FlowerGlassMotion","Hardware canvas unavailable; using software",e);}
+    if(c==null&&softwareCanvas)c=getHolder().lockCanvas();
+    if(c!=null){drawScene(c);drawn=true;}
+   }catch(RuntimeException e){Log.e("FlowerGlassMotion","Frame draw failed",e);}
+   finally{if(c!=null)try{getHolder().unlockCanvasAndPost(c);if(drawn){postedFrames++;frameWindowCount++;}}catch(RuntimeException e){Log.e("FlowerGlassMotion","Frame post failed",e);}}
+   long now=SystemClock.uptimeMillis();if(frameWindowStart>0&&now-frameWindowStart>=4000){
+    Log.i("FlowerGlassMotion",String.format(Locale.ROOT,"posted=%d fps=%.1f offset=%.2f buffer=%dx%d software=%s",postedFrames,frameWindowCount*1000.0/(now-frameWindowStart),frameOffset,activeW,activeH,softwareCanvas));
+    frameWindowStart=now;frameWindowCount=0;
+   }
   }
   void refresh(){
    PackageManager pm=getPackageManager();apps.clear();appIcons.clear();Set<String> seen=new HashSet<>();
@@ -171,11 +186,11 @@ public class MainActivity extends Activity {
    c.drawRoundRect(x,y,x+w,y+h,radius,radius,p);
    if(glassTexture!=null){
     BitmapShader sh=new BitmapShader(glassTexture,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
-    Matrix m=new Matrix();m.setScale(1920f/glassTexture.getWidth(),1080f/glassTexture.getHeight());m.postTranslate((float)(MotionSpec.glassPhase(SystemClock.uptimeMillis()-started)*8),0);sh.setLocalMatrix(m);
+    Matrix m=new Matrix();m.setScale(1920f/glassTexture.getWidth(),1080f/glassTexture.getHeight());m.postTranslate((float)(frameOffset*.075),0);sh.setLocalMatrix(m);
     solid(Color.argb(night?115:132,255,255,255));p.setShader(sh);c.drawRoundRect(x,y,x+w,y+h,radius,radius,p);p.setShader(null);
    }
    solid(-1);p.setShader(new LinearGradient(x,y,x+w*.25f,y+h,new int[]{night?0x227e5d60:0x46ffffff,0x04ffffff,night?0x39201218:0x323d314c},new float[]{0,.45f,1},Shader.TileMode.CLAMP));c.drawRoundRect(x,y,x+w,y+h,radius,radius,p);
-   line(f?0xbfffffff:0x44ffffff,f?2.5f:1.2f);c.drawRoundRect(x,y,x+w,y+h,radius,radius,p);solid(-1);
+   line(Color.argb((int)(68+83*lift),255,255,255),1.2f+1.1f*lift);c.drawRoundRect(x,y,x+w,y+h,radius,radius,p);solid(-1);
   }
   void path(Canvas c,float[] a){Path q=new Path();q.moveTo(a[0],a[1]);for(int i=2;i<a.length;i+=2)q.lineTo(a[i],a[i+1]);c.drawPath(q,p);}
   void symbol(Canvas c,int kind,float x,float y,float scale){
@@ -201,11 +216,17 @@ public class MainActivity extends Activity {
   }
   void lighting(Canvas c){
    if(bg==null)return;
-   double phase=Math.sin(2*Math.PI*(SystemClock.uptimeMillis()-started)/(night?100000.0:50000.0));
-   for(int j=0;j<=1;j++)for(int i=0;i<=128;i++){int idx=2*(j*129+i);float xx=1920f*i/128;mesh[idx]=xx+(i==0||i==128?0:(float)(8*Math.sin(i*Math.PI/2+phase*Math.PI)));mesh[idx+1]=1080f*j;}
-   solid(-1);c.drawBitmapMesh(bg,128,1,mesh,0,null,0,p);
-   solid(-1);
-   for(int i=-1;i<66;i++){float xx=i*30+(float)(phase*13);p.setColor(night?0x16efbdaf:0x29ffffff);c.drawRect(xx,0,xx+1.5f,1080,p);p.setColor(0x16000000);c.drawRect(xx+3,0,xx+5,1080,p);}
+   final int cols=MotionSpec.MESH_COLUMNS;
+   for(int i=0;i<=cols;i++){
+    float xx=(float)MotionSpec.refractionX(1920.0*i/cols,frameOffset);
+    mesh[2*i]=xx;mesh[2*i+1]=0;
+    int idx=2*(cols+1+i);mesh[idx]=xx;mesh[idx+1]=1080;
+   }
+   solid(-1);c.drawBitmapMesh(bg,cols,1,mesh,0,null,0,p);
+   // A continuous optical ridge profile moves with the refraction, not over a static set of lines.
+   LinearGradient ridge=night?nightRidges:dayRidges;
+   ridgeMatrix.setTranslate((float)frameOffset,0);ridge.setLocalMatrix(ridgeMatrix);
+   solid(-1);p.setShader(ridge);c.drawRect(0,0,1920,1080,p);p.setShader(null);
   }
   void sidebar(Canvas c){
    tile(c,54,252,116,500,-100);

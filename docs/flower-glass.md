@@ -9,3 +9,6 @@ Use Europe/Moscow (not the device timezone): day 06:00 inclusive to 18:00 exclus
 
 ## 0.3 integration
 SurfaceView fixed 3840x2160 buffer requested; actual panel compositor/device performance must be verified. Day/night procedural floral backgrounds are an approximation of the mockups, not the original flattened mockup. Brand marks drawn in code, not exact vector source assets. Weather uses fixed Moscow city forecast from Open-Meteo and displays a dash when unavailable. No history is invented; permission and provider behavior are device-dependent. Theme changes when visible or resumed; currently immediate, not crossfade. Existing launcher is untouched; new package local.sony.home.flower.
+
+## 0.3.1 motion repair
+Continuous translated gradient ridge profile synchronized with dense refractive mesh; visibly larger horizontal travel; smooth neutral focus edge. Frame-post counter and real buffer dimensions logged every four seconds under FlowerGlassMotion. No changes to history, clock, shortcuts, palette or underlying procedural flower asset. The installed launcher is preserved by a separate package (debug builds do not share a persistent signing key). Verify actual motion and FPS on Sony before switching HOME. The approved photorealistic flower still needs a separate asset replacement.
