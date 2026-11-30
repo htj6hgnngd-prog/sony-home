@@ -1,5 +1,10 @@
 name: RT-N11P A1 Padavan REALITY build and packed-image validation
-on: workflow_dispatch
+on:
+  push:
+    branches: [rt-n11p-a1]
+    paths:
+      - '.github/workflows/router-a1-integrated.yml'
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
@@ -92,5 +97,13 @@ jobs:
           test -x packed-rootfs/usr/sbin/lc-tunnel
           cmp client/lc-tunnel packed-rootfs/usr/sbin/lc-tunnel
           cp padavan/trunk/.config candidate/build.config
-          # Print the packed-image checksum above and keep the unqualified TRX on the runner.
-          # Release approval requires measurements on the physical A1 and a validated recovery path.
+          (cd candidate && sha256sum ./*.trx > SHA256SUMS)
+          printf '%s\n' "$GITHUB_SHA" > candidate/SOURCE-COMMIT.txt
+          printf '%s\n' 'TEST CANDIDATE ONLY — NOT APPROVED FOR FLASHING.' 'Physical A1 installation, full-system RAM, actual provider traffic and recovery are not verified.' > candidate/STATUS.txt
+      - name: Preserve validated test candidate (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: rt-n11p-a1-reality-test-candidate
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,5 +1,8 @@
 name: Build Android TV APK
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches-ignore: [rt-n11p-a1]
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
