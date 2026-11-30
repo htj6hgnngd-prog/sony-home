@@ -13,12 +13,20 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: javac -d /tmp/nav tests/NavigationTest.java app/src/main/java/local/sony/home/Navigation.java && java -cp /tmp/nav local.sony.home.NavigationTest
+      - run: python3 tests/test_app_mapping.py
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: 'false'
       - run: test -f "$ANDROID_HOME/platforms/android-35/android.jar" && test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
       - run: gradle :app:assembleDebug --no-daemon
+      - name: Verify APK signature and manifest
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/apk-info.txt
+          grep -F "package: name='local.sony.home'" /tmp/apk-info.txt
+          grep -F "sdkVersion:'26'" /tmp/apk-info.txt
       - uses: actions/upload-artifact@v4
         with:
           name: SonyHome-APK

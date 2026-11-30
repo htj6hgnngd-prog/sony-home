@@ -18,7 +18,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class MainActivity extends Activity {
- private static final String[] PACKAGES={"com.google.android.youtube.tv","com.vk.tv","rtb.mobile.android","com.phlox.tvwebbrowser"};
+ private static final String[] PACKAGES={"com.google.android.youtube.tv","com.vk.tv","ru.rt.video.app.tv","com.phlox.tvwebbrowser"};
  private HomeView home;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);getWindow().getDecorView().setSystemUiVisibility(5894);home=new HomeView();setContentView(home);home.requestFocus();}
  @Override public void onResume(){super.onResume();if(home!=null){home.reloadIcons();home.invalidate();}}
@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
   void reloadIcons(){for(int i=0;i<3;i++){try{icons[i]=getPackageManager().getApplicationIcon(PACKAGES[i]);}catch(Exception e){icons[i]=null;}}}
   private void fill(int color){p.setShader(null);p.setStyle(Paint.Style.FILL);p.setColor(color);}
   private void text(Canvas c,String s,float x,float y,float size,int color,Paint.Align a){fill(color);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextAlign(a);p.setTextSize(size);c.drawText(s,x,y,p);}
-  @Override protected void onDraw(Canvas c){super.onDraw(c);c.save();float scale=Math.min(getWidth()/1920f,getHeight()/1080f);c.drawColor(0xff141517);c.translate((getWidth()-1920*scale)/2,(getHeight()-1080*scale)/2);c.scale(scale,scale);fill(-1);c.drawBitmap(background,null,new RectF(0,0,1920,1080),p);text(c,new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),1818,105,43,0xffeeeeee,Paint.Align.RIGHT);
+  @Override protected void onDraw(Canvas c){super.onDraw(c);c.save();float scale=Math.min(getWidth()/1920f,getHeight()/1080f);c.drawColor(0xff141517);c.translate((getWidth()-1920*scale)/2,(getHeight()-1080*scale)/2);c.scale(scale,scale);fill(-1);if(background!=null)c.drawBitmap(background,null,new RectF(0,0,1920,1080),p);text(c,new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),1818,105,43,0xffeeeeee,Paint.Align.RIGHT);
    text(c,"Приложения",96,339,28,0xffc1c3c6,Paint.Align.LEFT);
    for(int i=0;i<8;i++){float x=96+(i%4)*440,y=i<4?380:750,w=i<4?408:408,h=i<4?240:126;boolean selected=focus==i;rect.set(x,y,x+w,y+h);fill(selected?0xe0444548:0xbf24262a);c.drawRoundRect(rect,26,26,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(selected?3:1.2f);p.setColor(selected?0xfff0f0f0:0xff54565a);c.drawRoundRect(rect,26,26,p);p.setStyle(Paint.Style.FILL);
     if(i<4){float cx=x+w/2;if(i<3&&icons[i]!=null){icons[i].setBounds((int)cx-54,(int)y+33,(int)cx+54,(int)y+141);icons[i].draw(c);}else if(i==3){globe(c,cx,y+86);}else text(c,labels[i].substring(0,1),cx,y+119,82,0xfff4f4f4,Paint.Align.CENTER);text(c,labels[i],cx,y+192,34,0xfff5f5f5,Paint.Align.CENTER);}else{text(c,labels[i],x+w/2,y+77,30,0xffe6e6e6,Paint.Align.CENTER);}
