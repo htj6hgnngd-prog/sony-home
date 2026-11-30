@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: flower-glass-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -73,6 +73,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 28
+          emulator-boot-timeout: 180
           target: android-tv
           arch: x86
           cores: 2
@@ -80,7 +81,7 @@ jobs:
           disk-size: 1536M
           disable-animations: false
           emulator-options: '-no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -no-metrics'
-          script: adb root && adb wait-for-device && bash scripts/smoke-tv.sh dist/FlowerGlass.apk captures
+          script: bash scripts/smoke-tv.sh dist/FlowerGlass.apk captures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
