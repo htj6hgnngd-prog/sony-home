@@ -47,20 +47,23 @@ cp "$0" "$storage/install.sh"
 tv install -r -g "${1:?Укажите APK из проверенного архива}"
 tv shell am start -W -n "$launcher"
 echo 'Flower Glass запущен. Проверьте стрелки пульта и открытие приложения.'
-if [ ! -s "$storage/previous-home" ]; then
-    echo 'Смена HOME пропущена. Телевизор не указал прежнюю оболочку.'
-    exit
-fi
 printf 'После проверки назначить Flower Glass на HOME? [y/N] '
 if ! confirm; then exit; fi
 if set_home "$launcher"; then
     tv shell input keyevent KEYCODE_HOME
-    show_restore
+    if [ -s "$storage/previous-home" ]; then show_restore; fi
     exit
 fi
-previous=$(cat "$storage/previous-home")
+case "$previous" in
+    "$launcher"|android/*|*ResolverActivity|*ChooserActivity)
+        echo 'Телевизор сохранил выбор приложений. Нажмите HOME и выберите Flower Glass, затем «Всегда».' >&2
+        exit 1 ;;
+    */*) ;;
+    *)
+        echo 'Телевизор не подтвердил назначение Flower Glass на HOME.' >&2
+        exit 1 ;;
+esac
 if [ "$(current_home)" != "$previous" ]; then
-    restore_home || true
     echo 'Назначение HOME отменено: изменился текущий обработчик.' >&2
     exit 1
 fi
