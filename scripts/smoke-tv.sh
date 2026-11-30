@@ -4,7 +4,7 @@ set -euo pipefail
 apk=$1
 output=$2
 mkdir -p "$output"
-adb_cmd=${ADB_LOCAL:-adb}
+adb_cmd=$(command -v "${ADB_LOCAL:-adb}")
 serial=$("$adb_cmd" get-serialno)
 [[ "$serial" == emulator-* ]]
 adb() { "$adb_cmd" -s "$serial" "$@"; }
