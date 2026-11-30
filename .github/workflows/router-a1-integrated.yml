@@ -1,0 +1,120 @@
+name: RT-N11P A1 Padavan plus REALITY integration candidate
+on:
+  push:
+    branches: [rt-n11p-a1]
+    paths:
+      - '.github/workflows/router-a1-integrated.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenPadavan/padavan
+          ref: 83cf647cfe375b3b8bf5395dbeb871e2dc1b245a
+          path: padavan
+          persist-credentials: false
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf autoconf-archive automake autopoint bison build-essential ca-certificates cmake cpio curl dos2unix doxygen fakeroot flex gawk gcc-multilib gettext git gperf help2man kmod libarchive-tools libblkid-dev libc-ares-dev libcurl4-openssl-dev libdevmapper-dev libev-dev libevent-dev libexif-dev libflac-dev libgmp3-dev libid3tag0-dev libjpeg-dev libkeyutils-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libogg-dev libsqlite3-dev libssl-dev libsystemd-dev libtool libtool-bin libudev-dev libvorbis-dev libxml2-dev locales pkg-config ppp-dev python3 python3-docutils texinfo unzip uuid uuid-dev wget xxd zlib1g-dev
+      - name: Build upstream toolchain
+        working-directory: padavan/toolchain
+        run: ./build_toolchain.sh
+      - name: Configure exact A1 profile
+        working-directory: padavan/trunk
+        run: |
+          set -eu
+          cp configs/templates/asus/rt-n11p.config .config
+          while IFS= read -r line; do
+            case "$line" in
+              CONFIG_*=*)
+                key="${line%%=*}"
+                sed -i "/^$key=/d; /^#$key=/d; /^# $key is not set/d" .config
+                printf '%s\n' "$line" >> .config
+                ;;
+            esac
+          done < ../../router-a1/padavan-overrides.config
+          grep -Fx 'CONFIG_PRODUCT=MT7620' .config
+          grep -Fx 'CONFIG_FIRMWARE_PRODUCT_ID="RT-N11P"' .config
+          grep -Fx 'CONFIG_FIRMWARE_INCLUDE_AMNEZIAWG=y' .config
+      - name: Retrieve previously tested MIPS client
+        uses: actions/download-artifact@v4
+        with:
+          name: rt-n11p-a1-legacy-vless-client
+          path: client
+          run-id: 46472674925
+          github-token: ${{ github.token }}
+      - name: Verify client and prepare kernel integration
+        shell: bash
+        run: |
+          set -eu
+          (cd client && sha256sum -c SHA256SUMS)
+          readelf -h client/lc-tunnel | grep -i MIPS
+          if readelf -l client/lc-tunnel | grep -q INTERP; then exit 1; fi
+          test "$(stat -c %s client/lc-tunnel)" -lt 2000000
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path('padavan/trunk')
+          board = root/'configs/boards/ASUS/RT-N11P/kernel-3.4.x.config'
+          if board.is_symlink():
+              content=board.read_text()
+              board.unlink()
+              board.write_text(content)
+          opts = dict.fromkeys(('EXPERIMENTAL','NETFILTER_ADVANCED','IP_ADVANCED_ROUTER','IP_MULTIPLE_TABLES','NETFILTER_XTABLES','IP_NF_MANGLE','NETFILTER_TPROXY','NETFILTER_XT_TARGET_TPROXY','NETFILTER_XT_MATCH_SOCKET','NETFILTER_XT_TARGET_MARK'), 'y')
+          opts['RA_HW_NAT']='n'
+          def set_option(text, key, value):
+              key='CONFIG_'+key
+              text=re.sub(r'^(?:'+key+r'=.*|# '+key+r' is not set)\n?', '', text, flags=re.M)
+              return text.rstrip()+'\n'+(key+'='+value if value!='n' else '# '+key+' is not set')+'\n'
+          b=board.read_text()
+          for key,value in opts.items():
+              b=set_option(b,key,value)
+          board.write_text(b)
+          config=root/'.config'
+          config.write_text(set_option(config.read_text(),'FIRMWARE_INCLUDE_SHORTCUT_FE','n'))
+          make=root/'Makefile'
+          s=make.read_text()
+          hook='\t$(MAKEARCH) -C vendors romfs.post\n'
+          assert s.count(hook)==1
+          hook_new=hook+'\tinstall -D -m 0755 $(ROOTDIR)/../../client/lc-tunnel $(ROMFSDIR)/usr/sbin/lc-tunnel\n'
+          make.write_text(s.replace(hook,hook_new))
+          PY
+      - name: Compile
+        working-directory: padavan/trunk
+        run: ./build_firmware.sh
+      - name: Validate candidate
+        run: |
+          set -eu
+          mkdir -p candidate
+          test -x padavan/trunk/romfs/usr/sbin/wg
+          cmp client/lc-tunnel padavan/trunk/romfs/usr/sbin/lc-tunnel
+          grep -Fx 'CONFIG_NETFILTER_XT_TARGET_TPROXY=y' padavan/trunk/linux-3.4.x/.config
+          grep -Fx 'CONFIG_NETFILTER_XT_MATCH_SOCKET=y' padavan/trunk/linux-3.4.x/.config
+          grep -Fx 'CONFIG_IP_MULTIPLE_TABLES=y' padavan/trunk/linux-3.4.x/.config
+          find padavan/trunk/romfs/lib/modules -iname '*amneziawg*' | grep -q .
+          find padavan/trunk/images -maxdepth 1 -type f -name '*.trx' -exec cp {} candidate/ \;
+          test -n "$(find candidate -name '*.trx' -print -quit)"
+          python3 router-a1/verify_trx.py candidate/*.trx
+          cp padavan/trunk/.config candidate/build.config
+          printf '%s\n' 'Integration candidate only. Includes static VLESS client and transparent routing kernel options. Web profile management, autostart, routing rules, runtime handshakes, full-system memory and stock recovery are NOT validated. Do not flash.' > candidate/NOT-APPROVED-FOR-FLASHING.md
+          cp padavan/trunk/linux-3.4.x/.config candidate/kernel.config
+          cp client/legacy-client.patch candidate/
+          cp client/LICENSE candidate/client-LICENSE
+          (cd candidate && sha256sum *.trx > SHA256SUMS)
+      - name: Save validated candidate for personal testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: rt-n11p-a1-padavan-reality-integration-candidate
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
