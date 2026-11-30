@@ -3,30 +3,85 @@
 const form = document.getElementById('reality-form');
 const input = document.getElementById('reality-profile');
 const result = document.getElementById('reality-result');
-const submit = form.querySelector('button');
+const state = document.getElementById('reality-state');
+const slots = document.getElementById('reality-slot');
+const domains = document.getElementById('reality-domains');
+const buttons = [...form.querySelectorAll('button')];
+
+async function request(path, body) {
+  const response = await fetch('/a1_reality_' + path + '.cgi', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: {'Content-Type': 'text/plain', 'X-A1-Reality': 'profile'},
+    body
+  });
+  const reply = (await response.text()).trimEnd();
+  if (!response.ok) throw new Error('Войдите в панель Padavan из локальной сети по HTTPS.');
+  return reply;
+}
+
+async function refresh(includeDomains = false) {
+  const status = await request('status', '');
+  const lines = status.split('\n');
+  const [active, token] = lines.shift().split(' ');
+  const saved = new Set();
+  while (lines.length && lines[0]) saved.add(lines.shift());
+  for (const option of slots.options) {
+    option.textContent = 'Профиль ' + option.value +
+      (option.value === active ? ' · выбран' : saved.has(option.value) ? ' · сохранён' : ' · пуст');
+  }
+  if (includeDomains) domains.value = lines.slice(1).join('\n');
+  const labels = {
+    idle: 'VPN выключен.',
+    retry: 'Клиент запускается или ждёт повторной попытки.',
+    running: 'Клиент запущен. Подключение к серверу проверяется при обращении к сервису через VPN.',
+    policy_error: 'Маршрутизация не загрузилась. Клиент ждёт повторной попытки.'
+  };
+  state.textContent = labels[token] ?? 'Состояние клиента неизвестно.';
+}
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  submit.disabled = true;
+  const action = event.submitter?.value ?? 'save';
+  for (const button of buttons) button.disabled = true;
   try {
-    const profile = parseRealityInput(input.value, document.getElementById('reality-fragment').checked);
-    const body = [
-      profile.node, profile.port, profile.sni, profile.public_key, profile.short_id,
-      profile.flow, profile.fragment ? '1' : '0', profile.uuid
-    ].join('\n') + '\n';
-    const response = await fetch('/a1_reality_save.cgi', {
-      method: 'POST',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: {'Content-Type': 'text/plain', 'X-A1-Reality': 'profile'},
-      body
-    });
-    if (!response.ok || (await response.text()).trim() !== 'OK') throw new Error();
-    input.value = '';
-    result.textContent = 'Профиль сохранён. Подключение может занять до 15 секунд.';
-  } catch {
-    result.textContent = 'Профиль не принят. Проверьте формат и состояние HTTPS в LAN.';
+    let body;
+    if (action === 'save') {
+      const p = parseRealityInput(input.value, document.getElementById('reality-fragment').checked);
+      body = ['save ' + slots.value, p.node, p.port, p.sni, p.public_key, p.short_id, p.flow,
+        p.fragment ? '1' : '0', p.uuid].join('\n') + '\n';
+    } else if (action === 'domains') {
+      body = 'domains 0\n' + domains.value.trim().toLowerCase() + '\n';
+    } else if (action === 'delete') {
+      if (!window.confirm('Удалить выбранный профиль?')) return;
+      body = 'delete ' + slots.value + '\n';
+    } else {
+      body = 'select ' + (action === 'off' ? '0' : slots.value) + '\n';
+    }
+    const reply = await request('save', body);
+    if (reply === 'INVALID') {
+      result.textContent = 'Проверьте параметры профиля, домены или номер выбранного профиля.';
+      return;
+    }
+    if (reply !== 'OK') {
+      result.textContent = 'Ошибка сохранения или обновления DNS. Проверьте состояние и повторите.';
+      return;
+    }
+    if (action === 'save') input.value = '';
+    result.textContent = action === 'save'
+      ? 'Профиль сохранён. Чтобы включить VPN, выберите «Включить выбранный».'
+      : 'Настройки приняты. Изменение подключения может занять до 15 секунд.';
+    await refresh(action === 'domains');
+  } catch (error) {
+    result.textContent = error.message === 'Войдите в панель Padavan из локальной сети по HTTPS.'
+      ? error.message : 'Операция не выполнена. Проверьте формат и соединение с роутером.';
   } finally {
-    submit.disabled = false;
+    for (const button of buttons) button.disabled = false;
   }
 });
+
+refresh(true).catch(error => { state.textContent = error.message; });
+setInterval(() => {
+  if (!document.hidden) refresh().catch(() => { state.textContent = 'Панель роутера недоступна.'; });
+}, 15000);

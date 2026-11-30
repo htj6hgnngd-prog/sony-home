@@ -54,6 +54,7 @@ jobs:
         run: |
           set -eu
           node router-a1/integration/reality-profile.test.js
+          python3 router-a1/integration/profile-store.test.py
           sh -n router-a1/integration/a1-reality
           (cd client && sha256sum -c SHA256SUMS)
           readelf -h client/lc-tunnel | grep -i MIPS

@@ -1,10 +1,10 @@
 	/* This endpoint has no GET action or CORS response. Browsers cannot send
 	 * the custom header cross-site without a successful preflight. */
-	if (strcmp(file, "a1_reality_save.cgi") == 0) {
+	if (strcmp(file, "a1_reality_save.cgi") == 0 || strcmp(file, "a1_reality_status.cgi") == 0) {
 		int status;
 		size_t bytes;
-		char profile[1024];
-		FILE *writer;
+		char profile[2200];
+		FILE *pipe;
 
 		if (method_id != HTTP_METHOD_POST || !a1_profile_header || query ||
 		    login_state < 2 || !is_safe_ipaddr(&conn_ip, 1)
@@ -22,6 +22,23 @@
 			send_authenticate(conn_fp);
 			return;
 		}
+		if (strcmp(file, "a1_reality_status.cgi") == 0) {
+			if (clen != 0) {
+				send_error(400, "Bad Request", NULL, "Unexpected body.", conn_fp);
+				return;
+			}
+			pipe = popen("/usr/sbin/a1-reality status", "r");
+			if (!pipe) {
+				send_error(500, "Internal Server Error", NULL, "Status unavailable.", conn_fp);
+				return;
+			}
+			send_headers(200, "OK", "Cache-Control: no-store", "text/plain", NULL, conn_fp);
+			while ((bytes = fread(profile, 1, sizeof(profile), pipe)) > 0) {
+				if (fwrite(profile, 1, bytes, conn_fp) != bytes) break;
+			}
+			pclose(pipe);
+			return;
+		}
 		if (clen < 1 || clen > (int)sizeof(profile)) {
 			send_error(400, "Bad Request", NULL, "Invalid profile size.", conn_fp);
 			return;
@@ -32,20 +49,21 @@
 			send_error(400, "Bad Request", NULL, "Invalid profile body.", conn_fp);
 			return;
 		}
-		writer = popen("/usr/sbin/a1-reality save", "w");
-		if (!writer) {
+		pipe = popen("/usr/sbin/a1-reality request", "w");
+		if (!pipe) {
 			memset(profile, 0, sizeof(profile));
 			send_error(500, "Internal Server Error", NULL, "Could not save profile.", conn_fp);
 			return;
 		}
-		bytes = fwrite(profile, 1, bytes, writer);
+		bytes = fwrite(profile, 1, bytes, pipe);
 		memset(profile, 0, sizeof(profile));
-		status = pclose(writer);
-		if (bytes != (size_t)clen || status != 0) {
-			send_error(400, "Bad Request", NULL, "Profile could not be activated.", conn_fp);
-			return;
-		}
+		status = pclose(pipe);
 		send_headers(200, "OK", "Cache-Control: no-store", "text/plain", NULL, conn_fp);
-		fputs("OK\n", conn_fp);
+		if (bytes != (size_t)clen || !WIFEXITED(status))
+			fputs("ERROR\n", conn_fp);
+		else if (WEXITSTATUS(status) == 2)
+			fputs("INVALID\n", conn_fp);
+		else
+			fputs(status == 0 ? "OK\n" : "ERROR\n", conn_fp);
 		return;
 	}

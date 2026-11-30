@@ -1,0 +1,69 @@
+"""Exercise the actual bounded profile store with synthetic records on the host."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def main():
+    directory = Path(__file__).resolve().parent
+    with tempfile.TemporaryDirectory() as root:
+        work = Path(root)
+        state, runtime, domains = (work / name for name in ("storage", "run", "domains"))
+        domains.write_text("youtube.com\n")
+        dummy_client, save, dns = (work / name for name in ("client", "persist", "dns"))
+        dummy_client.write_text('#!/bin/sh\n[ "$3" = 443 ]\n')
+        save.write_text(f'#!/bin/sh\n[ ! -f "{work / "fail"}" ]\n')
+        dns.write_text('#!/bin/sh\nexit 0\n')
+        for fixture in (dummy_client, save, dns):
+            fixture.chmod(0o700)
+        service = work / "a1-reality"
+        script = (directory / "a1-reality").read_text()
+        for original, substitute in (
+            ("/etc/storage/a1-reality", state), ("/var/run/a1-reality", runtime),
+            ("/usr/sbin/lc-tunnel", dummy_client), ("/etc/a1-reality/domains", domains),
+            ("/sbin/mtd_storage.sh", save), ("/sbin/restart_dhcpd", dns),
+        ):
+            script = script.replace(original, str(substitute))
+        service.write_text(script)
+        service.chmod(0o700)
+
+        def call(command, data="", code=0):
+            proc = subprocess.run([service, command], input=data, text=True, capture_output=True, timeout=4)
+            assert proc.returncode == code, (command, proc.returncode, proc.stderr)
+            return proc.stdout
+
+        fields = "server.example\n443\nsni.example\nAAAA\n\nnone\n1\n11111111-2222-4333-8444-555555555555\n"
+        assert call("status").splitlines()[0] == "0 idle"
+        call("request", "save 1\n" + fields)
+        call("request", "save 2\n" + fields.replace("server.example", "other.example"))
+        assert set(call("status").splitlines()[1:3]) == {"1", "2"}
+        assert (state / "profile.1").stat().st_mode & 0o777 == 0o600
+        assert (state / "profile.2").stat().st_mode & 0o777 == 0o600
+        assert call("status").splitlines()[0] == "0 idle"
+        call("request", "select 2\n")
+        assert call("status").splitlines()[0] == "2 idle"
+        call("request", "save 2\n" + fields.replace("443\n", "1\n"), code=2)
+        assert (state / "profile.2").read_text().startswith("other.example")
+        call("request", "select 4\n", code=2)
+        (work / "fail").touch()
+        call("request", "delete 2\n", code=1)
+        assert call("status").startswith("2 idle\n1\n2\n")
+        (work / "fail").unlink()
+        call("request", "delete 2\n")
+        assert call("status").startswith("0 idle\n1\n\n")
+        call("request", "domains 0\nyoutu.be\nexample.net\n")
+        assert call("dns-config").splitlines() == [
+            "ipset=/youtu.be/a1_reality4,a1_reality6", "ipset=/example.net/a1_reality4,a1_reality6",
+        ]
+        for malformed in ("..example.net", "foo/.example", "-a.example", "a-.example", " one.test"):
+            call("request", f"domains 0\n{malformed}\n", code=2)
+        assert "youtube.com" not in call("status")
+        assert "11111111" not in call("status")
+        call("request", "select 1\n")
+        call("request", "select 0\n")
+        assert call("status").startswith("0 idle\n1\n\n")
+    print("Profile storage, rollback, private status and domain validation passed")
+
+
+if __name__ == "__main__":
+    main()

@@ -6,13 +6,25 @@
 <link rel="stylesheet" href="/bootstrap/css/bootstrap.min.css">
 <main class="container">
 <h1>VLESS REALITY</h1>
-<p>Вставьте VLESS-ссылку или JSON Happ. Успешный импорт заменит сохранённый профиль.</p>
 <form id="reality-form" autocomplete="off">
-<label for="reality-profile">Профиль VPN</label>
-<textarea id="reality-profile" rows="8" maxlength="16000" spellcheck="false" class="input-xxlarge" required></textarea>
-<label><input id="reality-fragment" type="checkbox"> Фрагментация TLS ClientHello (для VLESS-ссылки)</label>
-<button class="btn btn-primary" type="submit">Сохранить</button>
+<label for="reality-slot">Профиль</label>
+<select id="reality-slot">
+<option value="1">Профиль 1</option><option value="2">Профиль 2</option>
+<option value="3">Профиль 3</option><option value="4">Профиль 4</option>
+</select>
+<label for="reality-profile">VLESS-ссылка или JSON</label>
+<textarea id="reality-profile" rows="6" maxlength="16000" spellcheck="false" class="input-xxlarge"></textarea>
+<label><input id="reality-fragment" type="checkbox"> Фрагментация TLS ClientHello для VLESS-ссылки</label>
+<button class="btn btn-primary" type="submit" value="save">Сохранить</button>
+<button class="btn" type="submit" value="activate">Включить выбранный</button>
+<button class="btn" type="submit" value="off">Выключить VPN</button>
+<button class="btn" type="submit" value="delete">Удалить выбранный</button>
+<h2>Домены через VPN</h2>
+<label for="reality-domains">Один домен на строку</label>
+<textarea id="reality-domains" rows="7" maxlength="2048" spellcheck="false" class="input-xxlarge"></textarea>
+<button class="btn" type="submit" value="domains">Сохранить домены</button>
 </form>
+<p id="reality-state" role="status"></p>
 <p id="reality-result" role="status"></p>
 <p><a href="/vpncli.asp">Настройки VPN Padavan</a></p>
 </main>

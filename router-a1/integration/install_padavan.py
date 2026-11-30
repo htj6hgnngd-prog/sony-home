@@ -83,17 +83,18 @@ def main():
                  "\t/* enable IPv4 forward */\n\tset_ipv4_forward(1);")
     replace_once(rc / "services_ex.c", '\tfprintf(fp, "conf-file=%s/dnsmasq.conf\\n", storage_dir);',
                  '\tif (!is_ap_mode && system("/usr/sbin/a1-reality prepare") == 0) {\n'
-                 '\t\tFILE *domains = fopen("/etc/a1-reality/domains", "r");\n'
-                 '\t\tchar domain[128];\n'
-                 '\t\twhile (domains && fgets(domain, sizeof(domain), domains)) {\n'
-                 '\t\t\tdomain[strcspn(domain, "\\r\\n")] = \'\\0\';\n'
-                 '\t\t\tif (domain[0])\n'
-                 '\t\t\t\tfprintf(fp, "ipset=/%s/a1_reality4,a1_reality6\\n", domain);\n'
-                 '\t\t}\n'
-                 '\t\tif (domains) fclose(domains);\n'
+                 '\t\tFILE *domains = popen("/usr/sbin/a1-reality dns-config", "r");\n'
+                 '\t\tchar line[180];\n'
+                 '\t\twhile (domains && fgets(line, sizeof(line), domains)) fputs(line, fp);\n'
+                 '\t\tif (domains) pclose(domains);\n'
                  '\t}\n'
                  '\tfprintf(fp, "conf-file=%s/dnsmasq.conf\\n", storage_dir);')
 
+    storage = root / "user/scripts/mtd_storage.sh"
+    replace_once(storage, "\tmd5sum $tmp > $hsh\n\tbzip2 -9 $tmp 2>/dev/null",
+                 "\tmd5sum $tmp > $hsh.pending\n\tbzip2 -9 $tmp 2>/dev/null")
+    replace_once(storage, '\t\tif [ $? -eq 0 ]; then\n\t\t\techo "Done."',
+                 '\t\tif [ $? -eq 0 ]; then\n\t\t\tmv -f $hsh.pending $hsh\n\t\t\techo "Done."')
     web = root / "user/www/n56u_ribbon_fixed"
     for src in (integration / "web").iterdir():
         shutil.copyfile(src, web / src.name)
