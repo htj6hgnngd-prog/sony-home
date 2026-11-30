@@ -45,3 +45,33 @@ jobs:
             preview-night.jpg
             app/src/main/res/drawable-nodpi/flower_*.webp
             app/src/main/res/drawable-nodpi/glass_*.webp
+            app/src/main/res/drawable-nodpi/brand_*.png
+            app/src/main/assets/Manrope.ttf
+            app/src/main/assets/Manrope-OFL.txt
+            assets/flower-source.json
+  store_assets:
+    needs: build
+    if: github.ref == 'refs/heads/flower-glass'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: flower-glass
+      - uses: actions/download-artifact@v4
+        with:
+          name: Flower-visual-assets
+          path: .
+      - name: Commit only finished launcher assets
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p docs/previews
+          mv preview-day.jpg preview-night.jpg docs/previews/
+          git add -f app/src/main/res/drawable-nodpi/flower_*.webp app/src/main/res/drawable-nodpi/glass_*.webp app/src/main/res/drawable-nodpi/brand_*.png app/src/main/assets/Manrope.ttf app/src/main/assets/Manrope-OFL.txt assets/flower-source.json docs/previews/preview-day.jpg docs/previews/preview-night.jpg
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "Store verified photographic backgrounds and brand resources"
+            git push origin HEAD:flower-glass
+          fi

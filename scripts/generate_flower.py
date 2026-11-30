@@ -2,7 +2,7 @@
 from pathlib import Path
 import numpy as np
 from PIL import Image,ImageOps,ImageFilter
-import urllib.request, hashlib, io
+import urllib.request, hashlib, io, json
 W,H=3840,2160
 ROOT=Path("app/src/main")
 out=ROOT/"res/drawable-nodpi"
@@ -15,12 +15,26 @@ def download(url):
         data=r.read(35_000_001)
     if len(data)>35_000_000: raise ValueError("Source too large")
     return data
+manifest=Path("assets/flower-source.json")
+expected="f9ee401f5dc120484ac728e2d25ce7fb0b05c8f21050ada8bb413343aae961f6"
+if manifest.exists():
+    info=json.loads(manifest.read_text())
+    if info.get("source_sha256")==expected and all((out/f"{kind}_{theme}.webp").exists() for kind in ["flower","glass"] for theme in ["day","night"]):
+        for theme in ["day","night"]:
+            for kind,size in [("flower",(W,H)),("glass",(960,540))]:
+                p=out/f"{kind}_{theme}.webp"
+                assert hashlib.sha256(p.read_bytes()).hexdigest()==info["assets"][p.name]
+                with Image.open(p) as image:assert image.size==size
+            Image.open(out/f"flower_{theme}.webp").resize((960,540),Image.Resampling.LANCZOS).save(f"preview-{theme}.jpg",quality=95)
+        print("Verified committed UHD photographic assets; offline build")
+        raise SystemExit(0)
 if not source.exists():
     source.parent.mkdir(parents=True,exist_ok=True)
     source.write_bytes(download(URL))
 im=ImageOps.exif_transpose(Image.open(source)).convert("RGB")
 print("Photographic source:",im.size,hashlib.sha256(source.read_bytes()).hexdigest())
 assert im.width>=W and im.height>=H, "Refusing to upscale wallpaper"
+assert hashlib.sha256(source.read_bytes()).hexdigest()==expected,"Photographic source changed"
 # A true 16:9 crop, using the original aspect ratio and high-quality downsampling.
 im=ImageOps.fit(im,(W,H),Image.Resampling.LANCZOS,centering=(.5,.5))
 x=np.asarray(im,dtype=np.float32)/255
@@ -60,3 +74,6 @@ for name in ["day","night"]:
     assert Image.open(out/f"flower_{name}.webp").size==(W,H)
     photo.resize((960,540),Image.Resampling.LANCZOS).save(f"preview-{name}.jpg",quality=95)
 print("Actual UHD photographic backgrounds and glass textures verified")
+
+manifest.parent.mkdir(exist_ok=True)
+manifest.write_text(json.dumps({"source_url":URL,"source_sha256":expected,"source_dimensions":[7270,4602],"output_dimensions":[W,H],"assets":{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in list(out.glob("flower_*.webp"))+list(out.glob("glass_*.webp"))}},indent=2)+"\n")

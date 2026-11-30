@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
   final long started=SystemClock.uptimeMillis(); long focusAt=started; int prevFocus=4,page=0,focus=4,offset=0,historyOffset=0;
   final float[] mesh=new float[(MotionSpec.MESH_COLUMNS+1)*2*2]; int activeW=0,activeH=0;
   HomeView(){
-   super(MainActivity.this);try{uiFont=Typeface.createFromAsset(getAssets(),"Manrope.ttf");}catch(Exception ignored){}setFocusable(true);setFocusableInTouchMode(true);getHolder().addCallback(this);
+   super(MainActivity.this);try{uiFont=Typeface.createFromAsset(getAssets(),"Manrope.ttf");if(android.os.Build.VERSION.SDK_INT>=28)uiFont=Typeface.create(uiFont,500,false);}catch(Exception ignored){}setFocusable(true);setFocusableInTouchMode(true);getHolder().addCallback(this);
    getHolder().setFixedSize(3840,2160);
    float[] stops={0f,.12f,.29f,.48f,.65f,.82f,1f};
    dayRidges=new LinearGradient(0,0,MotionSpec.RIDGE_PITCH,0,new int[]{0x10000000,0x02ffffff,0x20ffffff,0x03ffffff,0x0d000000,0x03000000,0x10000000},stops,Shader.TileMode.REPEAT);
@@ -284,7 +284,7 @@ public class MainActivity extends Activity {
    int n=4;float left=212,gap=24,w=390;
    for(int i=0;i<4;i++){float x=left+i*(w+gap);tile(c,x,296,w,186,n++);
     if(i==0){if(!logo(c,R.drawable.brand_youtube,x+195,389,255,68)){brand(c,0,x+100,389,.95f);text(c,"YouTube",x+245,404,45,0xfff4eef2,Paint.Align.CENTER);}}
-    else if(i==1){brand(c,1,x+96,389,.95f);text(c,"VK Видео",x+241,404,39,0xfff4eef2,Paint.Align.CENTER);}
+    else if(i==1){if(!logo(c,R.drawable.brand_vk,x+96,389,64,64))brand(c,1,x+96,389,.95f);text(c,"VK Видео",x+241,404,39,0xfff4eef2,Paint.Align.CENTER);}
     else if(i==2){if(!logo(c,R.drawable.brand_rutube,x+195,389,265,54)){text(c,"RUTUBE",x+190,405,48,0xfff4eef2,Paint.Align.CENTER);solid(0xffed244c);c.drawCircle(x+303,365,6,p);}}
     else symbol(c,6,x+195,389,1.85f);
    }
@@ -297,7 +297,7 @@ public class MainActivity extends Activity {
      if(b!=null){c.save();Path clip=new Path();clip.addRoundRect(new RectF(x,y,x+rw,y+211),29,29,Path.Direction.CW);c.clipPath(clip);solid(-1);
       float sc=Math.max(rw/b.getWidth(),211f/b.getHeight());float bw=b.getWidth()*sc,bh=b.getHeight()*sc;c.drawBitmap(b,null,new RectF(x+(rw-bw)/2,y+(211-bh)/2,x+(rw+bw)/2,y+(211+bh)/2),p);solid(-1);p.setShader(new LinearGradient(x,y+70,x,y+211,0x00000000,0xd9000000,Shader.TileMode.CLAMP));c.drawRect(x,y,x+rw,y+211,p);c.restore();}
      fit(c,item.title,x+rw/2,y+165,27,rw-40,0xfff2edf0);
-     if(item.progress()>=0){round(c,x+32,y+187,rw-64,5,3,0x66ffffff);round(c,x+32,y+187,(float)((rw-64)*item.progress()),5,3,0xffeae2e5);}
+     if(item.progress()>=0){round(c,x+32,y+187,rw-64,5,3,0x66ffffff);round(c,x+32,y+187,(float)((rw-64)*item.progress()),5,3,0xffeae2e5);}if(n-1==focus){line(0x99ffffff,2);c.drawRoundRect(x,y,x+rw,y+211,29,29,p);solid(-1);}
     }
    }
   }

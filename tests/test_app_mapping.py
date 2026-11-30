@@ -23,4 +23,13 @@ assert 'weather_code' in src and 'status(c)' in src and 'BluetoothAdapter' in sr
 assert '0x58ffffff' not in src and '0x38efd4c9' not in src
 assert 'brand_youtube' in src and 'brand_ps5' in src and 'brand_googleplay' in src
 assert 'Refusing to upscale wallpaper' in Path("scripts/generate_flower.py").read_text()
-assert Path("assets/source/flower.jpg").stat().st_size>100000
+assert Path("assets/flower-source.json").exists()
+
+import numpy as np
+for name in ["youtube","vk","rutube","ps5","googleplay"]:
+    with Image.open(f"app/src/main/res/drawable-nodpi/brand_{name}.png") as logo:
+        assert logo.width>=32 and logo.height>=8 and logo.getbbox() is not None,name
+with Image.open("app/src/main/res/drawable-nodpi/flower_day.webp") as day, Image.open("app/src/main/res/drawable-nodpi/flower_night.webp") as night:
+    assert np.asarray(night.resize((128,72))).mean()<np.asarray(day.resize((128,72))).mean()*.65
+assert Path("app/src/main/assets/Manrope.ttf").stat().st_size>10000
+print("No placeholder assets; nighttime luminance and offline assets verified")
