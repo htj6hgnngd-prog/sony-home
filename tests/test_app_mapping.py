@@ -18,3 +18,9 @@ print("Full-resolution resources, rendering, actual history and safe cleanup che
 assert "MotionSpec.refractionX" in src and "ridge.setLocalMatrix" in src
 assert "postedFrames++" in src and "FlowerGlassMotion" in src
 assert "phase*13" not in src
+
+assert 'weather_code' in src and 'status(c)' in src and 'BluetoothAdapter' in src
+assert '0x58ffffff' not in src and '0x38efd4c9' not in src
+assert 'brand_youtube' in src and 'brand_ps5' in src and 'brand_googleplay' in src
+assert 'Refusing to upscale wallpaper' in Path("scripts/generate_flower.py").read_text()
+assert Path("assets/source/flower.jpg").stat().st_size>100000

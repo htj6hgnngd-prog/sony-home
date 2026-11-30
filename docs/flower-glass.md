@@ -12,3 +12,6 @@ SurfaceView fixed 3840x2160 buffer requested; actual panel compositor/device per
 
 ## 0.3.1 motion repair
 Continuous translated gradient ridge profile synchronized with dense refractive mesh; visibly larger horizontal travel; smooth neutral focus edge. Frame-post counter and real buffer dimensions logged every four seconds under FlowerGlassMotion. No changes to history, clock, shortcuts, palette or underlying procedural flower asset. The installed launcher is preserved by a separate package (debug builds do not share a persistent signing key). Verify actual motion and FPS on Sony before switching HOME. The approved photorealistic flower still needs a separate asset replacement.
+
+## 0.4 photo and finish pass
+Replace synthetic flower with a licensed real 7270x4602 photo, 16:9 crop without upscaling; controlled day/night grading; low contrast moving optical ridges, more opaque frosted cards, no glow. Add actual device connectivity state and weather code icon, use source SVG brand logos where available, Manrope if bundled. Preserve functional history and shortcuts. No claim of on-device visual or performance verification; do not describe this as pixel-identical to the mockup.

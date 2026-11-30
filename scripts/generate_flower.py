@@ -1,49 +1,62 @@
-"""Native 4K procedural floral texture, with separate day/night and blurred card textures."""
+"""Build two UHD wallpapers from a real licensed photograph, never stretch or upscale."""
 from pathlib import Path
 import numpy as np
-from PIL import Image,ImageFilter
+from PIL import Image,ImageOps,ImageFilter
+import urllib.request, hashlib, io
 W,H=3840,2160
-x=np.linspace(-1.78,1.78,W,dtype=np.float32)[None,:]
-y=np.linspace(-1,1,H,dtype=np.float32)[:,None]
-rng=np.random.default_rng(42)
-def mix(a,b,t):return a+(b-a)*t
-def smooth(t):t=np.clip(t,0,1);return t*t*(3-2*t)
-def gauss(t):return np.exp(-t*t)
-# Coordinates with the flower centered slightly right of the screen.
-X=x-.17;Y=y-.03
-vign=np.clip((X*X*.12+Y*Y*.14),0,.45)
-base=0.56+.12*gauss((X+.45)*.9)+.15*gauss((Y+.68)*2.8)-vign
-flower=np.zeros((H,W),np.float32);mask=np.zeros((H,W),np.float32)
-# Individually shaded, overlapping, ribbed organic petals. Back petals first.
-for angle,length,width,offset,depth in [(-2.24,1.45,.64,.04,.62),(-1.51,1.53,.61,.05,.80),(-.70,1.48,.65,.00,.73),(.02,1.45,.61,.03,.69),(.78,1.26,.59,.02,.66),(1.60,1.32,.62,.03,.55),(2.42,1.28,.58,.04,.54),(3.10,1.27,.55,.02,.65),(-2.75,.91,.40,.02,.65),(-.38,.85,.39,.02,.80),(.85,.89,.45,.02,.63),(2.30,.84,.39,.02,.48)]:
-    ca,sa=np.cos(angle),np.sin(angle)
-    u=(X*ca+Y*sa-offset)/length
-    w=(Y*ca-X*sa)/width
-    width_at=np.power(np.maximum(0,np.sin(np.pi*np.clip(u,0,1))),.60)
-    asym=.09*np.sin(9*u+angle)
-    q=(w-asym)/(width_at+.0001)
-    edge=1-np.abs(q)
-    m=smooth(edge*100)*smooth(u*120)*smooth((1-u)*110)
-    ribs=np.sin((q*58+u*5+2*np.sin(q*7+u*8)))*.5+.5
-    shading=(.13+.55*smooth(u*1.7)+.25*gauss((q+.35)*2.2)-.20*np.abs(q)**2+.035*ribs)
-    shading+=.12*gauss((edge-.035)*25)*smooth(u)
-    shading*=depth
-    flower=m*shading+(1-m)*flower;mask=m+(1-m)*mask
-r=np.sqrt(X*X+Y*Y)
-heart=gauss(r*7)
-flower=flower*(1-.65*heart)
-fine=rng.random((H,W),dtype=np.float32)-.5
-out=Path("app/src/main/res/drawable-nodpi");out.mkdir(parents=True,exist_ok=True)
-for name,back,low,hi in [
- ("day",(146,137,156),(38,16,54),(205,133,227)),
- ("night",(27,18,23),(15,5,10),(119,49,66))]:
-    rgb=[]
-    for j in range(3):
-        bg=back[j]*(.53+base*.72)
-        p=mix(low[j],hi[j],np.clip(flower*1.45,0,1))
-        rgb.append(mix(bg,p,mask*.98)+fine*(1.9 if name=="day" else 1.0))
-    im=Image.fromarray(np.clip(np.stack(rgb,-1),0,255).astype(np.uint8),"RGB")
-    im.save(out/f"flower_{name}.webp","WEBP",lossless=True,method=3)
-    im.resize((960,540),Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(12)).save(out/f"glass_{name}.webp","WEBP",lossless=True,method=3)
+ROOT=Path("app/src/main")
+out=ROOT/"res/drawable-nodpi"
+out.mkdir(parents=True,exist_ok=True)
+source=Path("assets/source/flower.jpg")
+URL="https://images.pexels.com/photos/37049023/pexels-photo-37049023.jpeg?cs=srgb&dl=pexels-veronika-andrews-2153322013-37049023.jpg&fm=jpg"
+def download(url):
+    req=urllib.request.Request(url,headers={"User-Agent":"FlowerGlass/0.4 (Android launcher build; wallpaper assets)"})
+    with urllib.request.urlopen(req,timeout=60) as r:
+        data=r.read(35_000_001)
+    if len(data)>35_000_000: raise ValueError("Source too large")
+    return data
+if not source.exists():
+    source.parent.mkdir(parents=True,exist_ok=True)
+    source.write_bytes(download(URL))
+im=ImageOps.exif_transpose(Image.open(source)).convert("RGB")
+print("Photographic source:",im.size,hashlib.sha256(source.read_bytes()).hexdigest())
+assert im.width>=W and im.height>=H, "Refusing to upscale wallpaper"
+# A true 16:9 crop, using the original aspect ratio and high-quality downsampling.
+im=ImageOps.fit(im,(W,H),Image.Resampling.LANCZOS,centering=(.5,.5))
+x=np.asarray(im,dtype=np.float32)/255
+r,g,b=x[:,:,0],x[:,:,1],x[:,:,2]
+lum=.2126*r+.7152*g+.0722*b
+sat=np.max(x,axis=2)-np.min(x,axis=2)
+# Lift black studio surroundings into soft lavender daylight, keeping real petal detail.
+# Night keeps the same photo and uses a restrained warm burgundy grade.
+Y=np.linspace(-1,1,H,dtype=np.float32)[:,None]
+X=np.linspace(-1,1,W,dtype=np.float32)[None,:]
+vign=np.clip(1-.12*(X*X+Y*Y),.72,1)
+a=np.clip((lum-.012)*8,0,1)
+purple=np.clip((np.maximum(r,b)-g)*3.2,0,1)
+for name in ["day","night"]:
+    if name=="day":
+        neutral=np.array([.64,.60,.68],np.float32)
+        shadow=np.array([.20,.10,.29],np.float32)
+        light=np.array([.85,.69,.94],np.float32)
+        bg=neutral[None,None,:]*(.86+.14*np.exp(-((X+.15)**2+Y**2)*1.5))[:,:,None]
+        tone=np.clip(lum**.82,0,1)
+        flower=shadow+(light-shadow)*tone[:,:,None]
+        mask=np.clip(a*.74+purple*.26,0,1)
+        result=bg*(1-mask[:,:,None])+flower*mask[:,:,None]
+    else:
+        neutral=np.array([.075,.055,.067],np.float32)
+        shadow=np.array([.12,.038,.068],np.float32)
+        light=np.array([.44,.19,.25],np.float32)
+        bg=neutral[None,None,:]*(.85+.15*np.exp(-((X+.15)**2+Y**2)))[:,:,None]
+        tone=np.clip(lum**.95,0,1)
+        flower=shadow+(light-shadow)*tone[:,:,None]
+        mask=np.clip(a*.85+purple*.15,0,1)
+        result=bg*(1-mask[:,:,None])+flower*mask[:,:,None]
+    result*=vign[:,:,None]
+    photo=Image.fromarray(np.uint8(np.clip(result*255,0,255)),"RGB")
+    photo.save(out/f"flower_{name}.webp","WEBP",quality=96,method=4)
+    photo.resize((960,540),Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(14)).save(out/f"glass_{name}.webp","WEBP",quality=96)
     assert Image.open(out/f"flower_{name}.webp").size==(W,H)
-print("Day/night 4K textures and blurred glass verified")
+    photo.resize((960,540),Image.Resampling.LANCZOS).save(f"preview-{name}.jpg",quality=95)
+print("Actual UHD photographic backgrounds and glass textures verified")
