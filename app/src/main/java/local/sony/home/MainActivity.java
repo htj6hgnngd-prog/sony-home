@@ -245,7 +245,7 @@ public class MainActivity extends Activity {
   TvInputManager manager=(TvInputManager)getSystemService(TV_INPUT_SERVICE);
   ArrayList<TvInputInfo> out=new ArrayList<>();
   if(manager!=null)for(TvInputInfo input:manager.getTvInputList()){
-   if(input.isPassthroughInput()&&(input.getType()==TvInputInfo.TYPE_HDMI||input.getHdmiDeviceInfo()!=null))out.add(input);
+   if(input.isPassthroughInput())out.add(input);
   }
   out.sort(Comparator.comparing(this::inputName,String.CASE_INSENSITIVE_ORDER));
   return out;
