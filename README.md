@@ -1,4 +1,3 @@
-# Sony Home 0.1
-Нативный экспериментальный лаунчер Android TV 8+. Без рекламы, сетевых запросов и фоновых служб. Не содержит персональных данных или ключей.
-APK: Actions → Build Android TV APK → SonyHome-APK. Отладочная подпись; для обновлений требуется постоянный ключ.
-Установка: adb install -r app-debug.apk; adb shell am start -n local.sony.home/.MainActivity. Не отключать старый лаунчер до проверки. История просмотра и профили изображения пока не реализованы.
+# Sony Home 0.2
+Native Android TV launcher; 3840×2160 lossless procedural wallpaper and gentle 80-second lighting cycle, vector UI, sidebar, app grid, HDMI inputs, PS5 shortcut, real recently launched media apps, and a media-only background process cleanup request. No VPN shortcut, network access, service or fabricated movie history. On Android TV the actual render resolution depends on the system surface. Animation pauses when not visible.
+This test version uses applicationId local.sony.home.v2 so the existing working launcher remains installed. Debug signing keys may vary by CI runner; future in-place releases require a persistent private signing key. Do not remove the working launcher before testing.
