@@ -52,17 +52,18 @@ save_profile() {
 	chmod 0700 "$state"
 	incoming=$(mktemp "$state/.new.XXXXXX")
 	uuid_file=$(mktemp "$runtime/uuid.XXXXXX")
-	trap 'rm -f "$incoming" "$uuid_file" "$state/.rollback"' EXIT
+	rollback=$(mktemp "$runtime/rollback.XXXXXX")
+	trap 'rm -f "$incoming" "$uuid_file" "$rollback"' EXIT
 	head -c 1025 > "$incoming"
 	[ "$(wc -c < "$incoming")" -le 1024 ] || return 2
 	[ "$(wc -l < "$incoming")" -eq 8 ] || return 2
 	(client_command "$incoming" "$uuid_file" --check-config) >/dev/null 2>&1 || return 2
 	if [ -f "$profile" ] && cmp -s "$profile" "$incoming"; then return 0; fi
-	if [ -f "$profile" ]; then cp -p "$profile" "$state/.rollback"; fi
+	if [ -f "$profile" ]; then cp -p "$profile" "$rollback"; fi
 	mv -f "$incoming" "$profile"
-	# Keep the RAM copy consistent with flash if saving fails.
+	# The rollback copy stays outside the filesystem that mtd_storage archives.
 	if ! /sbin/mtd_storage.sh save >/dev/null 2>&1; then
-		if [ -f "$state/.rollback" ]; then mv -f "$state/.rollback" "$profile"; else rm -f "$profile"; fi
+		if [ -s "$rollback" ]; then cp -p "$rollback" "$incoming"; mv -f "$incoming" "$profile"; else rm -f "$profile"; fi
 		return 1
 	fi
 }
@@ -97,7 +98,14 @@ policy() {
 		ip -4 rule add pref "$pref" fwmark "$mark/$mark" lookup "$table"
 	fi
 
+	# A directly addressed admin/WAN connection must never reach the proxy.
+	remove_rule iptables filter INPUT -p tcp --dport "$port" -j DROP
+	iptables -I INPUT 1 -p tcp --dport "$port" -j DROP
+	remove_rule ip6tables filter INPUT -p tcp --dport "$port" -j DROP
+	ip6tables -I INPUT 1 -p tcp --dport "$port" -j DROP
+
 	# Guard protected traffic before inserting the interception rule.
+	remove_rule iptables filter FORWARD -i "$lan" -j A1_REALITY
 	chain iptables filter A1_REALITY
 	iptables -A A1_REALITY -m connmark --mark "$mark/$mark" -j DROP
 	iptables -A A1_REALITY -m set --match-set a1_reality4 dst -j DROP
@@ -107,10 +115,11 @@ policy() {
 	iptables -I FORWARD 1 -i "$lan" -j A1_REALITY
 
 	# The Linux 3.4 client path is IPv4. Block classified IPv6 at forwarding.
+	remove_rule ip6tables filter FORWARD -i "$lan" -j A1_REALITY
 	chain ip6tables filter A1_REALITY
 	ip6tables -A A1_REALITY -m set --match-set a1_reality6 dst -j DROP
-	ip6tables -A A1_REALITY -p tcp --dport 853 -j REJECT
-	ip6tables -A A1_REALITY -p udp --dport 853 -j REJECT
+	ip6tables -A A1_REALITY -p tcp -m multiport --dports 53,853 -j REJECT
+	ip6tables -A A1_REALITY -p udp -m multiport --dports 53,853 -j REJECT
 	remove_rule ip6tables filter FORWARD -i "$lan" -j A1_REALITY
 	ip6tables -I FORWARD 1 -i "$lan" -j A1_REALITY
 
@@ -135,6 +144,8 @@ policy() {
 }
 
 watch() {
+	# Keep policy loaded across WAN protocol changes and cold boot.
+	policy
 	mkdir "$runtime/worker.lock" 2>/dev/null || exit 0
 	child=
 	trap '[ -z "$child" ] || kill "$child" 2>/dev/null || true; rm -f "$runtime/uuid"; rmdir "$runtime/worker.lock"' EXIT

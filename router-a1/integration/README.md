@@ -1,3 +1,9 @@
-# Incomplete integration sources
-Pinned upstream: socketboi/lite-client at 9c51d11cdc9683a99d778d1b9c46830123782ea4. Firefox fingerprint Git blob b36797a3a1a9852aeb6be9a4e40dcaf91c498e4b. Test: `node router-a1/integration/reality-profile.test.js`.
-Parser accepts only native client supported TCP/RAW REALITY profiles; unsupported parameters, including finalmask, are refused. No credentials committed. This is not a flashable release. The web backend, persistent profile storage, init, transparent routing, packaging and runtime checks must still be integrated.
+# Padavan RT-N11P A1 · VLESS REALITY
+
+Интеграция для Padavan на коммите `83cf647cfe375b3b8bf5395dbeb871e2dc1b245a`. Клиент собирается из lite-client `9c51d11cdc9683a99d778d1b9c46830123782ea4` с исправлением источника случайности для Linux 3.4 и патчем FinalMask. Firefox-таблица закреплена хешем Git blob `b36797a3a1a9852aeb6be9a4e40dcaf91c498e4b`. Вручную запускаемый workflow `router-a1-integrated.yml` последовательно собирает клиент из того же коммита, добавляет его в A1, проверяет TRX и извлекает реальный SquashFS для проверки содержимого. Запускать только с `rt-n11p-a1`. Непроверенный установочный TRX не публикуется.
+
+В панели VPN доступна страница **VLESS REALITY**. Она принимает VLESS-ссылку или JSON Happ, сохраняет профиль через штатную авторизацию Padavan по HTTPS из локальной сети. Импорт JSON поддерживает FinalMask с профилем tlshello 10–20 и нулевой задержкой. При замене профиля пароль администратора не меняется. Файл профиля сохраняется в /etc/storage/a1-reality с режимом 0600. Резервные копии Storage могут содержать профиль и подлежат приватному хранению. Клиент проверяет поля перед сохранением. Запуск и повторный запуск ограничены одним процессом и интервалом 15 секунд.
+
+TCP к выбранным через DNS доменам передаётся через IPv4 TPROXY. IPv4 DNS на порту 53 перенаправляется в dnsmasq. Для классифицированных адресов прямые IPv4 потоки и IPv6 блокируются при включённом профиле. Узлы с закреплёнными IP и DoH по HTTPS могут обходить DNS-классификацию. Аппаратное ускорение отключено для совместимости с перехватом.
+
+Проверки на хосте: `node router-a1/integration/reality-profile.test.js`, `sh -n router-a1/integration/a1-reality`. Проверки физического A1, полного бюджета памяти, реального SiPi и восстановления с iPhone ещё нужны. В качестве эталона формата используется заводской RT-N11P 3.0.0.4.380_7378. Проверки заголовка и CRC не заменяют установку и восстановление на устройстве.

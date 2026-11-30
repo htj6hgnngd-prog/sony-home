@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/router-a1-vless-build.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -12,6 +13,9 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: socketboi/lite-client
@@ -100,6 +104,7 @@ jobs:
           gcc -Isrc -pthread /tmp/rnd-test.c src/core/rnd.c -Wl,--wrap=getrandom -o /tmp/rnd-test
           timeout 15 /tmp/rnd-test
           echo 'Legacy ENOSYS regression: PASS'
+          git apply ../router-a1/integration/client-finalmask.patch
           git diff --check
           git diff > ../legacy-client.patch
       - uses: actions/setup-go@v5
@@ -158,6 +163,7 @@ jobs:
           cp LICENSE ../candidate/
           test "$(stat -c %s ../candidate/lc-tunnel)" -lt 2000000
           qemu-mipsel ../candidate/lc-tunnel --help > ../candidate/help.txt 2>&1 || test "$?" -eq 2
+          grep -F -- --fragment-clienthello ../candidate/help.txt
           (cd ../candidate && sha256sum lc-tunnel > SHA256SUMS)
           printf '%s\n' 'Experimental standalone client; no firmware image, no physical router test, no real Linux 3.4 handshake or provider profile qualification.' > ../candidate/STATUS.txt
       - uses: actions/upload-artifact@v4

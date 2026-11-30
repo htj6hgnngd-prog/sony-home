@@ -1,15 +1,14 @@
-name: RT-N11P A1 Padavan plus REALITY integration candidate
-on:
-  push:
-    branches: [rt-n11p-a1]
-    paths:
-      - '.github/workflows/router-a1-integrated.yml'
-  workflow_dispatch:
+name: RT-N11P A1 Padavan REALITY build and packed-image validation
+on: workflow_dispatch
 permissions:
   contents: read
   actions: read
 jobs:
+  client:
+    uses: ./.github/workflows/router-a1-vless-build.yml
   build:
+    needs: client
+    if: github.ref == 'refs/heads/rt-n11p-a1'
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     steps:
@@ -46,49 +45,21 @@ jobs:
           grep -Fx 'CONFIG_PRODUCT=MT7620' .config
           grep -Fx 'CONFIG_FIRMWARE_PRODUCT_ID="RT-N11P"' .config
           grep -Fx 'CONFIG_FIRMWARE_INCLUDE_AMNEZIAWG=y' .config
-      - name: Retrieve previously tested MIPS client
+      - name: Retrieve client built from this commit
         uses: actions/download-artifact@v4
         with:
           name: rt-n11p-a1-legacy-vless-client
           path: client
-          run-id: 46472674925
-          github-token: ${{ github.token }}
-      - name: Verify client and prepare kernel integration
-        shell: bash
+      - name: Apply exact A1 integration
         run: |
           set -eu
+          node router-a1/integration/reality-profile.test.js
+          sh -n router-a1/integration/a1-reality
           (cd client && sha256sum -c SHA256SUMS)
           readelf -h client/lc-tunnel | grep -i MIPS
           if readelf -l client/lc-tunnel | grep -q INTERP; then exit 1; fi
           test "$(stat -c %s client/lc-tunnel)" -lt 2000000
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          root = Path('padavan/trunk')
-          board = root/'configs/boards/ASUS/RT-N11P/kernel-3.4.x.config'
-          if board.is_symlink():
-              content=board.read_text()
-              board.unlink()
-              board.write_text(content)
-          opts = dict.fromkeys(('EXPERIMENTAL','NETFILTER_ADVANCED','IP_ADVANCED_ROUTER','IP_MULTIPLE_TABLES','NETFILTER_XTABLES','IP_NF_MANGLE','NETFILTER_TPROXY','NETFILTER_XT_TARGET_TPROXY','NETFILTER_XT_MATCH_SOCKET','NETFILTER_XT_TARGET_MARK'), 'y')
-          opts['RA_HW_NAT']='n'
-          def set_option(text, key, value):
-              key='CONFIG_'+key
-              text=re.sub(r'^(?:'+key+r'=.*|# '+key+r' is not set)\n?', '', text, flags=re.M)
-              return text.rstrip()+'\n'+(key+'='+value if value!='n' else '# '+key+' is not set')+'\n'
-          b=board.read_text()
-          for key,value in opts.items():
-              b=set_option(b,key,value)
-          board.write_text(b)
-          config=root/'.config'
-          config.write_text(set_option(config.read_text(),'FIRMWARE_INCLUDE_SHORTCUT_FE','n'))
-          make=root/'Makefile'
-          s=make.read_text()
-          hook='\t$(MAKEARCH) -C vendors romfs.post\n'
-          assert s.count(hook)==1
-          hook_new='\tinstall -D -m 0755 $(ROOTDIR)/../../client/lc-tunnel $(ROMFSDIR)/usr/sbin/lc-tunnel\n'+hook
-          make.write_text(s.replace(hook,hook_new))
-          PY
+          python3 router-a1/integration/install_padavan.py padavan/trunk client/lc-tunnel
       - name: Compile
         working-directory: padavan/trunk
         run: ./build_firmware.sh
@@ -100,6 +71,9 @@ jobs:
           cmp client/lc-tunnel padavan/trunk/romfs/usr/sbin/lc-tunnel
           grep -Fx 'CONFIG_NETFILTER_XT_TARGET_TPROXY=y' padavan/trunk/linux-3.4.x/.config
           grep -Fx 'CONFIG_NETFILTER_XT_MATCH_SOCKET=y' padavan/trunk/linux-3.4.x/.config
+          grep -Fx 'CONFIG_NETFILTER_XT_SET=y' padavan/trunk/linux-3.4.x/.config
+          grep -Fx 'CONFIG_IP_SET_HASH_IP=y' padavan/trunk/linux-3.4.x/.config
+          grep -Fx 'CONFIG_NETFILTER_XT_TARGET_CONNMARK=y' padavan/trunk/linux-3.4.x/.config
           grep -Fx 'CONFIG_IP_MULTIPLE_TABLES=y' padavan/trunk/linux-3.4.x/.config
           find padavan/trunk/romfs/lib/modules -iname '*amneziawg*' | grep -q .
           find padavan/trunk/images -maxdepth 1 -type f -name '*.trx' -exec cp {} candidate/ \;
@@ -128,19 +102,14 @@ jobs:
           pos, used = offsets[0]
           Path('candidate-rootfs.squashfs').write_bytes(image[pos:pos+used])
           PY
-          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel
+          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality etc/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
+          cmp router-a1/integration/fingerprint.fpt packed-rootfs/etc/a1-reality/firefox.fpt
+          cmp router-a1/integration/domains packed-rootfs/etc/a1-reality/domains
+          cmp router-a1/integration/a1-reality packed-rootfs/usr/sbin/a1-reality
+          cmp router-a1/integration/reality-profile.js packed-rootfs/www/a1-reality-profile.js
+          test -x packed-rootfs/usr/sbin/a1-reality
           test -x packed-rootfs/usr/sbin/lc-tunnel
           cmp client/lc-tunnel packed-rootfs/usr/sbin/lc-tunnel
           cp padavan/trunk/.config candidate/build.config
-          printf '%s\n' 'Integration candidate only. Includes static VLESS client and transparent routing kernel options. Web profile management, autostart, routing rules, runtime handshakes, full-system memory and stock recovery are NOT validated. Do not flash.' > candidate/NOT-APPROVED-FOR-FLASHING.md
-          cp padavan/trunk/linux-3.4.x/.config candidate/kernel.config
-          cp client/legacy-client.patch candidate/
-          cp client/LICENSE candidate/client-LICENSE
-          (cd candidate && sha256sum *.trx > SHA256SUMS)
-      - name: Save validated candidate for personal testing
-        uses: actions/upload-artifact@v4
-        with:
-          name: rt-n11p-a1-padavan-reality-integration-candidate
-          path: candidate/
-          if-no-files-found: error
-          retention-days: 7
+          # Print the packed-image checksum above and keep the unqualified TRX on the runner.
+          # Release approval requires measurements on the physical A1 and a validated recovery path.
