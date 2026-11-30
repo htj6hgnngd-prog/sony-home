@@ -1,79 +1,88 @@
-"""Build two UHD wallpapers from a real licensed photograph, never stretch or upscale."""
+"""Build both UHD backgrounds from a licensed macro photograph without upscaling."""
 from pathlib import Path
 import numpy as np
 from PIL import Image,ImageOps,ImageFilter
-import urllib.request, hashlib, io, json
+import urllib.request, hashlib, json
 W,H=3840,2160
 ROOT=Path("app/src/main")
 out=ROOT/"res/drawable-nodpi"
 out.mkdir(parents=True,exist_ok=True)
-source=Path("assets/source/flower.jpg")
-URL="https://images.pexels.com/photos/37049023/pexels-photo-37049023.jpeg?cs=srgb&dl=pexels-veronika-andrews-2153322013-37049023.jpg&fm=jpg"
-def download(url):
-    req=urllib.request.Request(url,headers={"User-Agent":"FlowerGlass/0.4 (Android launcher build; wallpaper assets)"})
-    with urllib.request.urlopen(req,timeout=60) as r:
-        data=r.read(35_000_001)
-    if len(data)>35_000_000: raise ValueError("Source too large")
-    return data
+source=Path("assets/source/flower-macro.jpg")
+URL="https://images.pexels.com/photos/35921328/pexels-photo-35921328.jpeg"
 manifest=Path("assets/flower-source.json")
-expected="f9ee401f5dc120484ac728e2d25ce7fb0b05c8f21050ada8bb413343aae961f6"
+def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def preview(theme):
+    Image.open(out/f"flower_{theme}.webp").resize((960,540),Image.Resampling.LANCZOS).save(f"preview-{theme}.jpg",quality=95)
 if manifest.exists():
     info=json.loads(manifest.read_text())
-    if info.get("source_sha256")==expected and all((out/f"{kind}_{theme}.webp").exists() for kind in ["flower","glass"] for theme in ["day","night"]):
+    if info.get("source_url")==URL and info.get("grade")=="macro-v2":
         for theme in ["day","night"]:
             for kind,size in [("flower",(W,H)),("glass",(960,540))]:
                 p=out/f"{kind}_{theme}.webp"
-                assert hashlib.sha256(p.read_bytes()).hexdigest()==info["assets"][p.name]
+                assert digest(p)==info["assets"][p.name]
                 with Image.open(p) as image:assert image.size==size
-            Image.open(out/f"flower_{theme}.webp").resize((960,540),Image.Resampling.LANCZOS).save(f"preview-{theme}.jpg",quality=95)
-        print("Verified committed UHD photographic assets; offline build")
+            preview(theme)
+        print("Verified committed UHD macro assets; offline build")
         raise SystemExit(0)
 if not source.exists():
     source.parent.mkdir(parents=True,exist_ok=True)
-    source.write_bytes(download(URL))
+    req=urllib.request.Request(URL,headers={"User-Agent":"Mozilla/5.0 FlowerGlass Android launcher asset builder"})
+    with urllib.request.urlopen(req,timeout=60) as response:
+        data=response.read(35_000_001)
+    assert len(data)<=35_000_000
+    source.write_bytes(data)
 im=ImageOps.exif_transpose(Image.open(source)).convert("RGB")
-print("Photographic source:",im.size,hashlib.sha256(source.read_bytes()).hexdigest())
-assert im.width>=W and im.height>=H, "Refusing to upscale wallpaper"
-assert hashlib.sha256(source.read_bytes()).hexdigest()==expected,"Photographic source changed"
-# A true 16:9 crop, using the original aspect ratio and high-quality downsampling.
-im=ImageOps.fit(im,(W,H),Image.Resampling.LANCZOS,centering=(.5,.5))
-x=np.asarray(im,dtype=np.float32)/255
+original_size=list(im.size)
+print("Photographic macro source:",im.size,digest(source))
+assert im.width>=W and im.height>=H,"Refusing to upscale wallpaper"
+# Crop to the center of the violet blossom, not to the full photograph.
+# Maintain the original geometry; crop dimensions never fall below 3840x2160.
+sample=np.asarray(im.resize((320,round(320*im.height/im.width)),Image.Resampling.LANCZOS),dtype=np.float32)/255
+sr,sg,sb=sample[:,:,0],sample[:,:,1],sample[:,:,2]
+weight=np.maximum(0,(sr+sb)/2-sg-.06)
+ys,xs=np.indices(weight.shape)
+if weight.sum()>.1:
+    cx=float((xs*weight).sum()/weight.sum()/weight.shape[1])*im.width
+    cy=float((ys*weight).sum()/weight.sum()/weight.shape[0])*im.height
+else:cx,cy=im.width/2,im.height/2
+cw=W;ch=H
+left=int(np.clip(cx-cw/2,0,im.width-cw))
+top=int(np.clip(cy-ch/2,0,im.height-ch))
+crop=im.crop((left,top,left+cw,top+ch))
+assert crop.size==(W,H)
+x=np.asarray(crop,dtype=np.float32)/255
 r,g,b=x[:,:,0],x[:,:,1],x[:,:,2]
 lum=.2126*r+.7152*g+.0722*b
-sat=np.max(x,axis=2)-np.min(x,axis=2)
-# Lift black studio surroundings into soft lavender daylight, keeping real petal detail.
-# Night keeps the same photo and uses a restrained warm burgundy grade.
+lo,hi=np.percentile(lum,[2,99])
+tone=np.clip((lum-lo)/max(.18,hi-lo),0,1)
+violet=np.clip(((r+b)/2-g)*4.0,0,1)
 Y=np.linspace(-1,1,H,dtype=np.float32)[:,None]
 X=np.linspace(-1,1,W,dtype=np.float32)[None,:]
-vign=np.clip(1-.12*(X*X+Y*Y),.72,1)
-a=np.clip((lum-.012)*8,0,1)
-purple=np.clip((np.maximum(r,b)-g)*3.2,0,1)
+vign=np.clip(1-.15*(X*X+Y*Y),.70,1)
 for name in ["day","night"]:
     if name=="day":
-        neutral=np.array([.64,.60,.68],np.float32)
-        shadow=np.array([.20,.10,.29],np.float32)
-        light=np.array([.85,.69,.94],np.float32)
-        bg=neutral[None,None,:]*(.86+.14*np.exp(-((X+.15)**2+Y**2)*1.5))[:,:,None]
-        tone=np.clip(lum**.82,0,1)
-        flower=shadow+(light-shadow)*tone[:,:,None]
-        mask=np.clip(a*.74+purple*.26,0,1)
-        result=bg*(1-mask[:,:,None])+flower*mask[:,:,None]
+        t=tone**.89
+        shadow=np.array([.22,.13,.30],np.float32)
+        highlight=np.array([.88,.75,.93],np.float32)
+        colored=shadow+(highlight-shadow)*t[:,:,None]
+        natural=np.clip(x*.78+colored*.22,0,1)
+        neutral=(.40+.44*t)[:,:,None]*np.array([.97,.94,1.0],np.float32)
+        mix=np.clip(.45+.55*violet,0,1)[:,:,None]
+        result=natural*mix+neutral*(1-mix)
     else:
-        neutral=np.array([.075,.055,.067],np.float32)
-        shadow=np.array([.12,.038,.068],np.float32)
-        light=np.array([.44,.19,.25],np.float32)
-        bg=neutral[None,None,:]*(.85+.15*np.exp(-((X+.15)**2+Y**2)))[:,:,None]
-        tone=np.clip(lum**.95,0,1)
-        flower=shadow+(light-shadow)*tone[:,:,None]
-        mask=np.clip(a*.85+purple*.15,0,1)
-        result=bg*(1-mask[:,:,None])+flower*mask[:,:,None]
+        t=tone**1.05
+        shadow=np.array([.055,.025,.040],np.float32)
+        highlight=np.array([.43,.17,.23],np.float32)
+        colored=shadow+(highlight-shadow)*t[:,:,None]
+        neutral=(.036+.12*t)[:,:,None]*np.array([1.0,.76,.81],np.float32)
+        mix=np.clip(.55+.45*violet,0,1)[:,:,None]
+        result=colored*mix+neutral*(1-mix)
     result*=vign[:,:,None]
     photo=Image.fromarray(np.uint8(np.clip(result*255,0,255)),"RGB")
-    photo.save(out/f"flower_{name}.webp","WEBP",quality=96,method=4)
+    photo.save(out/f"flower_{name}.webp","WEBP",quality=98,method=4)
     photo.resize((960,540),Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(14)).save(out/f"glass_{name}.webp","WEBP",quality=96)
     assert Image.open(out/f"flower_{name}.webp").size==(W,H)
-    photo.resize((960,540),Image.Resampling.LANCZOS).save(f"preview-{name}.jpg",quality=95)
-print("Actual UHD photographic backgrounds and glass textures verified")
-
+    preview(name)
 manifest.parent.mkdir(exist_ok=True)
-manifest.write_text(json.dumps({"source_url":URL,"source_sha256":expected,"source_dimensions":[7270,4602],"output_dimensions":[W,H],"assets":{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in list(out.glob("flower_*.webp"))+list(out.glob("glass_*.webp"))}},indent=2)+"\n")
+manifest.write_text(json.dumps({"source_url":URL,"source_sha256":digest(source),"source_dimensions":original_size,"crop":[left,top,cw,ch],"grade":"macro-v2","output_dimensions":[W,H],"assets":{p.name:digest(p) for p in list(out.glob("flower_*.webp"))+list(out.glob("glass_*.webp"))}},indent=2)+"\n")
+print("Actual UHD macro photo, native-size crop and glass textures verified")
