@@ -2,17 +2,6 @@ diff --git a/src/cmd/lc-tunnel/main.c b/src/cmd/lc-tunnel/main.c
 index b7d11cd..5a35831 100644
 --- a/src/cmd/lc-tunnel/main.c
 +++ b/src/cmd/lc-tunnel/main.c
-@@ -2059,6 +2059,10 @@ static endpoint hy_tag = { NULL, 0 };
- 
- static session *session_new(void)
- {
-+#ifdef LC_SESSION_LIMIT
-+    if (session_count >= LC_SESSION_LIMIT)
-+        return NULL;
-+#endif
-     /* NOTHING ASKS WHETHER THE MACHINE CAN SPARE IT, as nothing asks in the reference: a session is
-      * taken while the allocator gives one, and when the kernel runs out it is the kernel that
-      * decides. A reserve of our own stood here — refusing a connection while less than a tenth of
 @@ -5219,6 +5223,7 @@ static int direct_pump(session *s, int readable)
   * which main has then parsed into the lc_resolved every dial is handed. */
  static const char *node_name;

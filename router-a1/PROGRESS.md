@@ -1,13 +1,11 @@
-# RT-N11P A1 — build candidate, not approved for flashing
+# RT-N11P A1 · Padavan REALITY
 
-Target ASUS RT-N11P A1, MT7620N, 580 MHz, 32 MiB RAM, 8 MiB flash. Do not use on B1. Dedicated branch, no changes to Flower Glass branches.
+Статус: исходники интеграции и проверка клиента в работе. Для установки требуется отдельное решение о выпуске после проверок.
 
-Pinned upstream: https://github.com/OpenPadavan/padavan/commit/83cf647cfe375b3b8bf5395dbeb871e2dc1b245a
-Board profile: trunk/configs/templates/asus/rt-n11p.config
-Partition definition: trunk/configs/boards/ASUS/RT-N11P/partitions.config. Firmware max 0x770000 bytes.
-Goal: AmneziaWG/WireGuard with IPSet policy routing, ZRAM, 2.7 Wi-Fi driver, Dropbear, no overclock. No user secrets. 
-Source-confirmed upstream includes VPN client scripts, watchdog, and IPSet control. Actual build, connection to a VPN provider, full-system RAM, policy routing, hardware and recovery tests remain pending.
-Stock recovery: https://dlcdnets.asus.com/pub/ASUS/wireless/RT-N11P/FW_RT_N11P_30043807378.ZIP
-Stock TRX SHA256 f671b99f7a43e5408dfe8bd78ff1a372501ce98554836870b735eacc83d4b6ff.
-ASUS recovery requires wired LAN; iPhone Wi-Fi alone does not provide confirmed recovery. Never flash until recovery is arranged and firmware is verified. Do not flash a bootloader or Factory partition.
-Next: build candidate and inspect image, test on appropriate hardware, then use a test AWG profile matching the built implementation.
+- Ветка `rt-n11p-a1`. Цель ASUS RT-N11P A1, MT7620N, 32 МиБ ОЗУ, 8 МиБ флеш. Для B1 эта сборка не предназначена.
+- [Интеграция и процесс сборки](integration/README.md). [Проверка формата TRX](verify_trx.py).
+- На хосте проходят 27 тестов импорта VLESS/Happ и FinalMask. Закреплённый патч FinalMask применяется к клиенту вместе с адаптацией к Linux 3.4. Проверка эталонного заводского TRX по CRC, модели и длине прошла. В этой ветке нет конфигурации провайдера.
+- Собран именно новый бинарный файл для Padavan (1 118 932 байта, MIPS32r2 little-endian, статический). SHA‑256: `34cbb86f32a70055d1666333bd94038d5d299b849f18569c00b79ed2e7d24ac7`.
+- QEMU Malta, 24Kc, 32 МиБ, Linux 6.6.144. Эталонный REALITY-сервер: по четыре параллельных передачи по 1 МиБ с проверкой SHA‑256 в каждом режиме. Без FinalMask 1 TLS-запись, с FinalMask 132/130/129/132 записи. Пик VmHWM клиента 1 152 КиБ в обоих режимах. За минуту нагрузки 92 МиБ с совпавшими контрольными суммами. После восстановления пути тот же процесс снова передавал данные.
+- Сборка всего образа для текущего коммита, полный цикл маршрутизации, работа реального SiPi и потребление памяти всего Padavan на A1 ещё требуют подтверждения.
+- Заводской образ восстановления 3.0.0.4.380_7378. SHA‑256 файла TRX после распаковки `f671b99f7a43e5408dfe8bd78ff1a372501ce98554836870b735eacc83d4b6ff`. ASUS документирует проводной LAN для Recovery Mode. Восстановление с iPhone по Wi‑Fi не подтверждено. До проверки перехода и возврата образ к установке не допущен. [Заводской образ ASUS](https://dlcdnets.asus.com/pub/ASUS/wireless/RT-N11P/FW_RT_N11P_30043807378.ZIP)

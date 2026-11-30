@@ -104,24 +104,34 @@ policy() {
 	remove_rule ip6tables filter INPUT -p tcp --dport "$port" -j DROP
 	ip6tables -I INPUT 1 -p tcp --dport "$port" -j DROP
 
-	# Guard protected traffic before inserting the interception rule.
-	remove_rule iptables filter FORWARD -i "$lan" -j A1_REALITY
-	chain iptables filter A1_REALITY
-	iptables -A A1_REALITY -m connmark --mark "$mark/$mark" -j DROP
-	iptables -A A1_REALITY -m set --match-set a1_reality4 dst -j DROP
-	iptables -A A1_REALITY -p tcp --dport 853 -j REJECT
-	iptables -A A1_REALITY -p udp --dport 853 -j REJECT
-	remove_rule iptables filter FORWARD -i "$lan" -j A1_REALITY
-	iptables -I FORWARD 1 -i "$lan" -j A1_REALITY
+	# Replace the guard within a single table transaction. A live jump remains active.
+	iptables-restore --noflush <<RULES
+*filter
+:A1_REALITY - [0:0]
+-F A1_REALITY
+-A A1_REALITY -m connmark --mark $mark/$mark -j DROP
+-A A1_REALITY -m set --match-set a1_reality4 dst -j DROP
+-A A1_REALITY -p tcp --dport 853 -j REJECT
+-A A1_REALITY -p udp --dport 853 -j REJECT
+COMMIT
+RULES
+	if ! iptables -C FORWARD -i "$lan" -j A1_REALITY; then
+		iptables -I FORWARD 1 -i "$lan" -j A1_REALITY
+	fi
 
 	# The Linux 3.4 client path is IPv4. Block classified IPv6 at forwarding.
-	remove_rule ip6tables filter FORWARD -i "$lan" -j A1_REALITY
-	chain ip6tables filter A1_REALITY
-	ip6tables -A A1_REALITY -m set --match-set a1_reality6 dst -j DROP
-	ip6tables -A A1_REALITY -p tcp -m multiport --dports 53,853 -j REJECT
-	ip6tables -A A1_REALITY -p udp -m multiport --dports 53,853 -j REJECT
-	remove_rule ip6tables filter FORWARD -i "$lan" -j A1_REALITY
-	ip6tables -I FORWARD 1 -i "$lan" -j A1_REALITY
+	ip6tables-restore --noflush <<'RULES'
+*filter
+:A1_REALITY - [0:0]
+-F A1_REALITY
+-A A1_REALITY -m set --match-set a1_reality6 dst -j DROP
+-A A1_REALITY -p tcp -m multiport --dports 53,853 -j REJECT
+-A A1_REALITY -p udp -m multiport --dports 53,853 -j REJECT
+COMMIT
+RULES
+	if ! ip6tables -C FORWARD -i "$lan" -j A1_REALITY; then
+		ip6tables -I FORWARD 1 -i "$lan" -j A1_REALITY
+	fi
 
 	chain iptables nat A1_REALITY_DNS
 	iptables -t nat -A A1_REALITY_DNS -p udp --dport 53 -j REDIRECT --to-ports 53
@@ -144,14 +154,14 @@ policy() {
 }
 
 watch() {
-	# Keep policy loaded across WAN protocol changes and cold boot.
-	policy
 	mkdir "$runtime/worker.lock" 2>/dev/null || exit 0
 	child=
 	trap '[ -z "$child" ] || kill "$child" 2>/dev/null || true; rm -f "$runtime/uuid"; rmdir "$runtime/worker.lock"' EXIT
 	trap 'exit 0' TERM INT HUP
 	previous=
+	policy_ok=0
 	while :; do
+		if [ "$policy_ok" -eq 0 ] && "$0" policy; then policy_ok=1; fi
 		if [ -s "$profile" ]; then
 			current=$(sha256sum "$profile")
 			if [ -n "$child" ] && { [ "$current" != "$previous" ] || ! kill -0 "$child" 2>/dev/null; }; then
@@ -159,7 +169,7 @@ watch() {
 				wait "$child" || true
 				child=
 			fi
-			if [ -z "$child" ]; then
+			if [ -z "$child" ] && [ "$policy_ok" -eq 1 ]; then
 				previous=$current
 				(client_command "$profile" "$runtime/uuid") </dev/null >/dev/null 2>&1 &
 				child=$!

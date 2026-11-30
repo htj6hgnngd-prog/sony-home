@@ -7,7 +7,7 @@
 		FILE *writer;
 
 		if (method_id != HTTP_METHOD_POST || !a1_profile_header || query ||
-		    login_state < 2 || !is_safe_ipaddr(&conn_ip)
+		    login_state < 2 || !is_safe_ipaddr(&conn_ip, 1)
 #if defined (SUPPORT_HTTPS)
 		    || !item->ssl
 #else

@@ -37,6 +37,10 @@ def main():
     for name in ("a1-reality", "domains", "fingerprint.fpt"):
         shutil.copyfile(integration / name, overlay / name)
 
+    busybox_source = root / "configs/boards/busybox.config"
+    for applet in ("CMP", "MKTEMP", "SHA256SUM"):
+        replace_once(busybox_source, f"# CONFIG_{applet} is not set", f"CONFIG_{applet}=y")
+
     kernel = root / "configs/boards/ASUS/RT-N11P/kernel-3.4.x.config"
     lines = kernel.read_text().splitlines()
     if kernel.is_symlink():
@@ -99,6 +103,11 @@ def main():
                  '<p style="margin:12px"><a href="/A1_Reality.asp">VLESS REALITY</a></p>')
 
     httpd = root / "user/httpd/httpd.c"
+    replace_once(httpd, "is_safe_ipaddr(const uaddr *ip)",
+                 "is_safe_ipaddr(const uaddr *ip, int lan_only)")
+    replace_once(httpd, "\t\tif (!is_safe_ifname(ife->ifa_name))",
+                 "\t\tif (lan_only ? strcmp(ife->ifa_name, IFNAME_BR) != 0 : !is_safe_ifname(ife->ifa_name))")
+    replace_once(httpd, "login_safe = is_safe_ipaddr(ip_now);", "login_safe = is_safe_ipaddr(ip_now, 0);")
     replace_once(httpd, "\tint len, login_state, method_id, do_logout, clen = 0;",
                  "\tint len, login_state, method_id, do_logout, clen = 0;\n\tint a1_profile_header = 0;")
     replace_once(httpd, '\t\telse if (strncasecmp( cur, "Content-Length:", 15) == 0) {',
