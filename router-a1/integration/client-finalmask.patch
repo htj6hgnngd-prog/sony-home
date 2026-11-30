@@ -1,0 +1,155 @@
+diff --git a/src/cmd/lc-tunnel/main.c b/src/cmd/lc-tunnel/main.c
+index b7d11cd..5a35831 100644
+--- a/src/cmd/lc-tunnel/main.c
++++ b/src/cmd/lc-tunnel/main.c
+@@ -2059,6 +2059,10 @@ static endpoint hy_tag = { NULL, 0 };
+ 
+ static session *session_new(void)
+ {
++#ifdef LC_SESSION_LIMIT
++    if (session_count >= LC_SESSION_LIMIT)
++        return NULL;
++#endif
+     /* NOTHING ASKS WHETHER THE MACHINE CAN SPARE IT, as nothing asks in the reference: a session is
+      * taken while the allocator gives one, and when the kernel runs out it is the kernel that
+      * decides. A reserve of our own stood here — refusing a connection while less than a tenth of
+@@ -5219,6 +5223,7 @@ static int direct_pump(session *s, int readable)
+  * which main has then parsed into the lc_resolved every dial is handed. */
+ static const char *node_name;
+ static uint16_t    node_name_port;
++static int         fragment_client_hello;
+ 
+ static int dial_node(lc_loop *loop, session *s, const uint8_t *table, size_t table_len,
+                      const char *sni, const lc_reality_config *reality,
+@@ -5349,6 +5354,7 @@ static int dial_node(lc_loop *loop, session *s, const uint8_t *table, size_t tab
+     lc_client_config cfg = {
+         .table = table, .table_len = table_len, .sni = sni,
+         .use_reality = 1, .reality = reality, .unix_time = stamp,
++        .fragment_client_hello = fragment_client_hello,
+     };
+     s->hs = lc_client_hs_new(&cfg);
+     gcemu_handshake(); /* what the reference allocates for one, succeeded or not — see gcemu */
+@@ -8026,6 +8032,7 @@ static void usage(void)
+             "                                   CONNECTIONS between cores, not one download: a\n"
+             "                                   single stream stays in one worker.\n"
+             "  on the REALITY plane:      -f FLOW\n"
++            "                             --fragment-clienthello  Xray tlshello 10-20, delay 0\n"
+             "                             -P N   Xray's testpre, 0..4, default 0 (off). From the\n"
+             "                                    first request on, N connections are kept dialled\n"
+             "                                    ahead of need, and every request takes one\n"
+@@ -8583,6 +8590,14 @@ options:;
+      * be capable of being ignored. */
+     for (int i = first_option; i < argc; i++) {
+         const char *opt = argv[i];
++        if (strcmp(opt, "--fragment-clienthello") == 0) {
++            if (hy.on) {
++                fputs("--fragment-clienthello requires REALITY\n", stderr);
++                return LC_EXIT_CONFIG;
++            }
++            fragment_client_hello = 1;
++            continue;
++        }
+         if (strcmp(opt, "--check-config") == 0) {
+             check_config = 1;
+             continue;
+diff --git a/src/tls/client.c b/src/tls/client.c
+index 667c831..e5126a9 100644
+--- a/src/tls/client.c
++++ b/src/tls/client.c
+@@ -431,6 +431,10 @@ static const char *alert_text(uint8_t desc)
+  * 1216-byte X25519MLKEM768 share and lands near 1700 bytes. Four kilobytes leaves room for a table
+  * that asks for more, and refuses rather than overflows if one ever asks for far more. */
+ #define MAX_HELLO_OUT 4096u
++#define LC_HELLO_FRAGMENT_MIN 10u
++#define LC_HELLO_FRAGMENT_MAX 20u
++#define LC_FRAGMENTED_HELLO_MAX \
++    (MAX_HELLO_OUT + ((MAX_HELLO_OUT + LC_HELLO_FRAGMENT_MIN - 1u) / LC_HELLO_FRAGMENT_MIN) * LC_REC_HEADER)
+ 
+ /* A dummy ChangeCipherSpec on the wire: the five-byte record header and the single byte 0x01. It is
+  * a constant because it is written in two places — ahead of the second ClientHello on the retry
+@@ -533,11 +537,8 @@ struct lc_client_hs {
+     size_t   plain_cap;
+     size_t   plain_len; /* handshake bytes held, waiting for a message to complete */
+ 
+-    /* The largest thing this ever holds is the retry path's pair: the six-byte dummy
+-     * ChangeCipherSpec record followed by the whole second ClientHello. Sized for exactly that and
+-     * not for the hello alone — the CCS was added later, and a buffer that fits the common case by
+-     * six bytes is the kind that holds until the day a hello is at its maximum. */
+-    uint8_t tx[LC_CCS_RECORD + LC_REC_HEADER + MAX_HELLO_OUT];
++    /* Also holds every record of the initial fragmented ClientHello in one write. */
++    uint8_t tx[LC_FRAGMENTED_HELLO_MAX];
+     size_t  tx_len;
+     size_t  tx_off;
+     /* Where one write of `tx` ends and the next begins, 0 when it all goes in one: see
+@@ -1062,6 +1063,40 @@ static size_t key_share_len_for(uint16_t group)
+ 
+ /* ---- phase one: the ClientHello --------------------------------------------- */
+ 
++/* Xray finalmask/fragment on the first write, with packets=tlshello and delay=0.
++ * Only the TLS record boundaries change. The REALITY stamp and transcript
++ * continue to use the original ClientHello handshake bytes. */
++static int queue_initial_hello(lc_client_hs *hs)
++{
++    size_t from = 0;
++    size_t written = 0;
++
++    while (from < hs->info.len) {
++        size_t length = hs->info.len - from;
++        if (hs->cfg.fragment_client_hello && length > LC_HELLO_FRAGMENT_MIN) {
++            size_t draw;
++            /* Xray RandBetween uses an exclusive upper bound. */
++            if (lc_rnd_below(LC_HELLO_FRAGMENT_MAX - LC_HELLO_FRAGMENT_MIN, &draw) != 0)
++                return -1;
++            if (length > LC_HELLO_FRAGMENT_MIN + draw)
++                length = LC_HELLO_FRAGMENT_MIN + draw;
++        }
++
++        uint8_t *record = hs->tx + written;
++        record[0] = LC_REC_HANDSHAKE;
++        record[1] = 0x03;
++        record[2] = 0x01;
++        record[3] = (uint8_t)(length >> 8);
++        record[4] = (uint8_t)length;
++        memcpy(record + LC_REC_HEADER, hs->hello + from, length);
++        written += LC_REC_HEADER + length;
++        from += length;
++    }
++    hs->tx_len = written;
++    hs->tx_off = 0;
++    return 0;
++}
++
+ static void phase_hello(lc_client_hs *hs, lc_client *cl)
+ {
+     hs_stage(hs, "building ClientHello");
+@@ -1126,14 +1161,10 @@ static void phase_hello(lc_client_hs *hs, lc_client *cl)
+     /* Out as a plaintext handshake record. Its legacy version is 0x0301 — what a browser sends, and
+      * what the fingerprint therefore requires. */
+     hs_stage(hs, "sending ClientHello");
+-    hs->tx[0] = LC_REC_HANDSHAKE;
+-    hs->tx[1] = 0x03;
+-    hs->tx[2] = 0x01;
+-    hs->tx[3] = (uint8_t)(hs->info.len >> 8);
+-    hs->tx[4] = (uint8_t)hs->info.len;
+-    memcpy(hs->tx + LC_REC_HEADER, hs->hello, hs->info.len);
+-    hs->tx_len = LC_REC_HEADER + hs->info.len;
+-    hs->tx_off = 0;
++    if (queue_initial_hello(hs) != 0) {
++        hs_fail(hs, "cannot draw ClientHello fragment lengths");
++        return;
++    }
+     hs->ph = PH_SERVER_HELLO;
+ }
+ 
+diff --git a/src/tls/client.h b/src/tls/client.h
+index 1109db0..fab4d30 100644
+--- a/src/tls/client.h
++++ b/src/tls/client.h
+@@ -30,6 +30,7 @@ typedef struct {
+     int                     use_reality;
+     const lc_reality_config *reality;
+     uint32_t                 unix_time; /* what the server checks against its clock */
++    int                      fragment_client_hello; /* Xray finalmask tlshello, 10-20, delay 0 */
+ } lc_client_config;
+ 
+ typedef struct {

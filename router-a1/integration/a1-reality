@@ -1,0 +1,174 @@
+#!/bin/sh
+set -eu
+umask 077
+state=/etc/storage/a1-reality
+runtime=/var/run/a1-reality
+client=/usr/sbin/lc-tunnel
+fingerprint=/etc/a1-reality/firefox.fpt
+profile=$state/profile
+lan=br0
+port=19099
+mark=0x20000000
+table=196
+pref=10960
+
+client_command() {
+	{
+		IFS= read -r node
+		IFS= read -r remote_port
+		IFS= read -r sni
+		IFS= read -r key
+		IFS= read -r sid
+		IFS= read -r flow
+		IFS= read -r fragment
+		IFS= read -r uuid
+	} < "$1"
+	uuid_file=$2
+	shift 2
+	case "$node:$remote_port:$sni" in
+		*[!a-zA-Z0-9.:-]*|:*|*:) return 2 ;;
+	esac
+	case "$key" in ''|*[!a-zA-Z0-9_-]*) return 2 ;; esac
+	case "$sid" in *[!a-fA-F0-9]*) return 2 ;; esac
+	case "$uuid" in ''|*[!a-fA-F0-9-]*) return 2 ;; esac
+	set -- "$fingerprint" "$node" "$remote_port" "$sni" "$key" "$sid" "@$uuid_file" "$port" -w 1 "$@"
+	case "$flow" in
+		none) ;;
+		xtls-rprx-vision|xtls-rprx-vision-udp443) set -- "$@" -f "$flow" ;;
+		*) return 2 ;;
+	esac
+	case "$fragment" in
+		0) ;;
+		1) set -- "$@" --fragment-clienthello ;;
+		*) return 2 ;;
+	esac
+	printf '%s\n' "$uuid" > "$uuid_file"
+	unset uuid
+	exec "$client" "$@"
+}
+
+save_profile() {
+	mkdir -p "$state"
+	chmod 0700 "$state"
+	incoming=$(mktemp "$state/.new.XXXXXX")
+	uuid_file=$(mktemp "$runtime/uuid.XXXXXX")
+	trap 'rm -f "$incoming" "$uuid_file" "$state/.rollback"' EXIT
+	head -c 1025 > "$incoming"
+	[ "$(wc -c < "$incoming")" -le 1024 ] || return 2
+	[ "$(wc -l < "$incoming")" -eq 8 ] || return 2
+	(client_command "$incoming" "$uuid_file" --check-config) >/dev/null 2>&1 || return 2
+	if [ -f "$profile" ] && cmp -s "$profile" "$incoming"; then return 0; fi
+	if [ -f "$profile" ]; then cp -p "$profile" "$state/.rollback"; fi
+	mv -f "$incoming" "$profile"
+	# Keep the RAM copy consistent with flash if saving fails.
+	if ! /sbin/mtd_storage.sh save >/dev/null 2>&1; then
+		if [ -f "$state/.rollback" ]; then mv -f "$state/.rollback" "$profile"; else rm -f "$profile"; fi
+		return 1
+	fi
+}
+
+remove_rule() {
+	local tool="$1" table_name="$2" chain="$3"
+	shift 3
+	while "$tool" -t "$table_name" -D "$chain" "$@" >/dev/null 2>&1; do :; done
+}
+
+clear_policy() {
+	remove_rule iptables mangle PREROUTING -i "$lan" -j A1_REALITY
+	remove_rule iptables filter FORWARD -i "$lan" -j A1_REALITY
+	remove_rule iptables nat PREROUTING -i "$lan" -j A1_REALITY_DNS
+	remove_rule ip6tables filter FORWARD -i "$lan" -j A1_REALITY
+}
+
+chain() {
+	"$1" -t "$2" -N "$3" 2>/dev/null || "$1" -t "$2" -F "$3"
+}
+
+prepare_sets() {
+	ipset -exist create a1_reality4 hash:ip family inet maxelem 2048 timeout 3600
+	ipset -exist create a1_reality6 hash:ip family inet6 maxelem 2048 timeout 3600
+}
+
+policy() {
+	[ -s "$profile" ] || { clear_policy; return 0; }
+	prepare_sets
+	ip -4 route replace local 0.0.0.0/0 dev lo table "$table"
+	if ! ip -4 rule show | grep -q "^$pref:"; then
+		ip -4 rule add pref "$pref" fwmark "$mark/$mark" lookup "$table"
+	fi
+
+	# Guard protected traffic before inserting the interception rule.
+	chain iptables filter A1_REALITY
+	iptables -A A1_REALITY -m connmark --mark "$mark/$mark" -j DROP
+	iptables -A A1_REALITY -m set --match-set a1_reality4 dst -j DROP
+	iptables -A A1_REALITY -p tcp --dport 853 -j REJECT
+	iptables -A A1_REALITY -p udp --dport 853 -j REJECT
+	remove_rule iptables filter FORWARD -i "$lan" -j A1_REALITY
+	iptables -I FORWARD 1 -i "$lan" -j A1_REALITY
+
+	# The Linux 3.4 client path is IPv4. Block classified IPv6 at forwarding.
+	chain ip6tables filter A1_REALITY
+	ip6tables -A A1_REALITY -m set --match-set a1_reality6 dst -j DROP
+	ip6tables -A A1_REALITY -p tcp --dport 853 -j REJECT
+	ip6tables -A A1_REALITY -p udp --dport 853 -j REJECT
+	remove_rule ip6tables filter FORWARD -i "$lan" -j A1_REALITY
+	ip6tables -I FORWARD 1 -i "$lan" -j A1_REALITY
+
+	chain iptables nat A1_REALITY_DNS
+	iptables -t nat -A A1_REALITY_DNS -p udp --dport 53 -j REDIRECT --to-ports 53
+	iptables -t nat -A A1_REALITY_DNS -p tcp --dport 53 -j REDIRECT --to-ports 53
+	remove_rule iptables nat PREROUTING -i "$lan" -j A1_REALITY_DNS
+	iptables -t nat -I PREROUTING 1 -i "$lan" -j A1_REALITY_DNS
+
+	chain iptables mangle A1_REALITY
+	iptables -t mangle -A A1_REALITY -m addrtype --dst-type LOCAL -j RETURN
+	for destination in 0.0.0.0/8 10.0.0.0/8 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4; do
+		iptables -t mangle -A A1_REALITY -d "$destination" -j RETURN
+	done
+	iptables -t mangle -A A1_REALITY -p tcp --dport 53 -j RETURN
+	iptables -t mangle -A A1_REALITY -p tcp -m set --match-set a1_reality4 dst \
+		-j CONNMARK --set-xmark "$mark/$mark"
+	iptables -t mangle -A A1_REALITY -p tcp -m connmark --mark "$mark/$mark" \
+		-j TPROXY --on-port "$port" --tproxy-mark "$mark/$mark"
+	remove_rule iptables mangle PREROUTING -i "$lan" -j A1_REALITY
+	iptables -t mangle -I PREROUTING 1 -i "$lan" -j A1_REALITY
+}
+
+watch() {
+	mkdir "$runtime/worker.lock" 2>/dev/null || exit 0
+	child=
+	trap '[ -z "$child" ] || kill "$child" 2>/dev/null || true; rm -f "$runtime/uuid"; rmdir "$runtime/worker.lock"' EXIT
+	trap 'exit 0' TERM INT HUP
+	previous=
+	while :; do
+		if [ -s "$profile" ]; then
+			current=$(sha256sum "$profile")
+			if [ -n "$child" ] && { [ "$current" != "$previous" ] || ! kill -0 "$child" 2>/dev/null; }; then
+				kill "$child" 2>/dev/null || true
+				wait "$child" || true
+				child=
+			fi
+			if [ -z "$child" ]; then
+				previous=$current
+				(client_command "$profile" "$runtime/uuid") </dev/null >/dev/null 2>&1 &
+				child=$!
+			fi
+		fi
+		sleep 15
+	done
+}
+
+mkdir -p "$runtime"
+chmod 0700 "$runtime"
+case "${1:-}" in
+	prepare) prepare_sets ;;
+	save)
+		mkdir "$runtime/save.lock" 2>/dev/null || exit 1
+		trap 'rmdir "$runtime/save.lock"' EXIT
+		(save_profile)
+		policy
+		;;
+	policy) policy ;;
+	watch) watch ;;
+	*) exit 2 ;;
+esac

@@ -90,3 +90,22 @@ const tests=[
 for(const [s,ok] of tests){if(ok)assert.doesNotThrow(()=>parse(s));else assert.throws(()=>parse(s));}
 const v=parse(tests[0][0]);assert.equal(v.flow,'none');assert.equal(v.port,443);assert.equal(v.short_id,'0123abcd');assert.equal(v.node,'example.net');
 console.log('22 parser checks passed');
+
+const sample = {outbounds: [{protocol: 'vless', settings: {vnext: [{
+  address: 'example.net', port: 443, users: [{id: '11111111-2222-4333-8444-555555555555', flow: '', encryption: 'none'}]
+}]}, streamSettings: {network: 'tcp', security: 'reality', realitySettings: {
+  fingerprint: 'firefox', publicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  serverName: '192.0.2.2', shortId: '0123abcd'
+}, tcpSettings: {}, finalmask: {tcp: [{type: 'fragment', settings: {
+  delays: ['0'], lengths: ['10-20'], packets: 'tlshello'
+}}]}}}]};
+const parseInput = parse.parseRealityInput;
+assert.equal(parseInput(JSON.stringify(sample)).fragment, true);
+assert.equal(parseInput(JSON.stringify(sample)).sni, '192.0.2.2');
+assert.equal(parseInput(tests[0][0], true).fragment, true);
+const stream = sample.outbounds[0].streamSettings;
+stream.finalmask.tcp[0].settings.lengths = ['11-20'];
+assert.throws(() => parseInput(JSON.stringify(sample)));
+delete stream.finalmask;
+assert.equal(parseInput(JSON.stringify(sample), true).fragment, false);
+console.log('5 Happ and FinalMask checks passed');
