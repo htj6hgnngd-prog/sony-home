@@ -58,8 +58,12 @@ jobs:
           grep -F "package: name='local.sony.home.flower.glass' versionCode='8' versionName='0.4.3'" dist/apk-info.txt
           grep -F "sdkVersion:'26'" dist/apk-info.txt
           unzip -Z1 dist/FlowerGlass.apk > dist/apk-entries.txt
-          for entry in classes.dex assets/Manrope.ttf res/drawable-nodpi-v4/flower_day.webp res/drawable-nodpi-v4/flower_night.webp; do
+          for entry in classes.dex assets/Manrope.ttf; do
             grep -Fx "$entry" dist/apk-entries.txt
+          done
+          "$buildtools/aapt2" dump resources dist/FlowerGlass.apk > dist/apk-resources.txt
+          for resource in flower_day flower_night glass_day glass_night; do
+            grep -F "drawable/$resource" dist/apk-resources.txt
           done
       - name: Enable emulator acceleration
         run: |
@@ -76,7 +80,7 @@ jobs:
           disk-size: 1536M
           disable-animations: false
           emulator-options: '-no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -no-metrics'
-          script: bash scripts/smoke-tv.sh dist/FlowerGlass.apk captures
+          script: adb root && adb wait-for-device && bash scripts/smoke-tv.sh dist/FlowerGlass.apk captures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
