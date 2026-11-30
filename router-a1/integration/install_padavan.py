@@ -64,8 +64,8 @@ def main():
     files = (
         ("lc-tunnel", "usr/sbin/lc-tunnel", "0755"),
         ("a1-reality", "usr/sbin/a1-reality", "0755"),
-        ("fingerprint.fpt", "etc/a1-reality/firefox.fpt", "0644"),
-        ("domains", "etc/a1-reality/domains", "0644"),
+        ("fingerprint.fpt", "etc_ro/a1-reality/firefox.fpt", "0644"),
+        ("domains", "etc_ro/a1-reality/domains", "0644"),
     )
     install = "".join(f"\tinstall -D -m {mode} $(ROOTDIR)/.a1-reality/{src} $(ROMFSDIR)/{dst}\n"
                       for src, dst, mode in files)

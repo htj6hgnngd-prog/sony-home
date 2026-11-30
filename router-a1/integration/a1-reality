@@ -4,7 +4,7 @@ umask 077
 state=/etc/storage/a1-reality
 runtime=/var/run/a1-reality
 client=/usr/sbin/lc-tunnel
-fingerprint=/etc/a1-reality/firefox.fpt
+fingerprint=/etc_ro/a1-reality/firefox.fpt
 lan=br0
 port=19099
 mark=0x20000000
@@ -82,7 +82,7 @@ validate_domains() {
 }
 
 domains_path() {
-	domain_file=/etc/a1-reality/domains
+	domain_file=/etc_ro/a1-reality/domains
 	if [ -s "$state/domains" ]; then domain_file="$state/domains"; fi
 }
 
@@ -315,7 +315,7 @@ case "${1:-}" in
 		;;
 	dns-config)
 		domains_path
-		if ! validate_domains "$domain_file"; then domain_file=/etc/a1-reality/domains; fi
+		if ! validate_domains "$domain_file"; then domain_file=/etc_ro/a1-reality/domains; fi
 		awk '{printf "ipset=/%s/a1_reality4,a1_reality6\n", $0}' "$domain_file"
 		;;
 	watch) watch ;;

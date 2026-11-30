@@ -83,9 +83,9 @@ jobs:
           test -n "$(find candidate -name '*.trx' -print -quit)"
           # Validate the header-declared rootfs boundary before unpacking.
           python3 router-a1/verify_trx.py --padavan-rootfs candidate-rootfs.squashfs candidate/*.trx
-          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality etc/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
-          cmp router-a1/integration/fingerprint.fpt packed-rootfs/etc/a1-reality/firefox.fpt
-          cmp router-a1/integration/domains packed-rootfs/etc/a1-reality/domains
+          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality etc_ro/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
+          cmp router-a1/integration/fingerprint.fpt packed-rootfs/etc_ro/a1-reality/firefox.fpt
+          cmp router-a1/integration/domains packed-rootfs/etc_ro/a1-reality/domains
           cmp router-a1/integration/a1-reality packed-rootfs/usr/sbin/a1-reality
           cmp router-a1/integration/reality-profile.js packed-rootfs/www/a1-reality-profile.js
           test -x packed-rootfs/usr/sbin/a1-reality

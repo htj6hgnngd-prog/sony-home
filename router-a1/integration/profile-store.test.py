@@ -20,7 +20,7 @@ def main():
         script = (directory / "a1-reality").read_text()
         for original, substitute in (
             ("/etc/storage/a1-reality", state), ("/var/run/a1-reality", runtime),
-            ("/usr/sbin/lc-tunnel", dummy_client), ("/etc/a1-reality/domains", domains),
+            ("/usr/sbin/lc-tunnel", dummy_client), ("/etc_ro/a1-reality/domains", domains),
             ("/sbin/mtd_storage.sh", save), ("/sbin/restart_dhcpd", dns),
         ):
             script = script.replace(original, str(substitute))
