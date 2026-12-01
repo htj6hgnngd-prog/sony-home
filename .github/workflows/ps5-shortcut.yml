@@ -12,6 +12,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,6 +25,13 @@ jobs:
         run: |
           cd ps5-shortcut
           mkdir -p testclasses res/drawable-nodpi out/classes out/dex
+          mkdir -p out/red
+          git show 65f676ee398aea17c441cc66fb4c7803cc3acda2:ps5-shortcut/src/PortSelector.java > out/red/PortSelector.java
+          if javac -d out/red out/red/PortSelector.java tests/PortSelectorTest.java; then
+            if java -cp out/red local.sony.ps5shortcut.PortSelectorTest; then
+              echo 'Old selector unexpectedly passed CEC regression'; exit 1
+            fi
+          fi
           javac -d testclasses src/PortSelector.java tests/PortSelectorTest.java
           java -cp testclasses local.sony.ps5shortcut.PortSelectorTest
           python3 -m pip install --quiet Pillow
@@ -53,16 +62,16 @@ jobs:
           (cd out/dex && zip ../unsigned.apk classes.dex)
           "$BT/zipalign" -f 4 out/unsigned.apk out/aligned.apk
           keytool -genkeypair -keystore out/signing.p12 -storetype PKCS12 -storepass android -keypass android -alias ps5 -dname "CN=PS5 Shortcut" -keyalg RSA -keysize 2048 -validity 10000
-          "$BT/apksigner" sign --ks out/signing.p12 --ks-pass pass:android --out out/PS5-HDMI3.apk out/aligned.apk
-          "$BT/apksigner" verify --verbose out/PS5-HDMI3.apk
-          "$BT/aapt" dump badging out/PS5-HDMI3.apk | tee out/apk-info.txt
+          "$BT/apksigner" sign --ks out/signing.p12 --ks-pass pass:android --out out/PS5-CEC.apk out/aligned.apk
+          "$BT/apksigner" verify --verbose out/PS5-CEC.apk
+          "$BT/aapt" dump badging out/PS5-CEC.apk | tee out/apk-info.txt
           grep -F "package: name='local.sony.ps5shortcut'" out/apk-info.txt
           grep -F "sdkVersion:'26'" out/apk-info.txt
-          ! "$BT/aapt" dump xmltree out/PS5-HDMI3.apk AndroidManifest.xml | grep -q 'android.intent.category.HOME'
+          ! "$BT/aapt" dump xmltree out/PS5-CEC.apk AndroidManifest.xml | grep -q 'android.intent.category.HOME'
           cd out
-          sha256sum PS5-HDMI3.apk > PS5-SHA256SUMS
+          sha256sum PS5-CEC.apk > PS5-SHA256SUMS
       - name: Publish verified shortcut
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ps5-hdmi3-v1.0 ps5-shortcut/out/PS5-HDMI3.apk ps5-shortcut/out/PS5-SHA256SUMS --target "$GITHUB_SHA" --title "PlayStation 5 — HDMI 3 shortcut" --notes "Small TV application, not a HOME launcher. Preserves CleanFrame configuration. Selects HDMI 3 by the TV's reported input label and uses Android TV passthrough. Physical TV test required."
+          gh release create ps5-cec-v1.1 ps5-shortcut/out/PS5-CEC.apk ps5-shortcut/out/PS5-SHA256SUMS --target "$GITHUB_SHA" --title "PlayStation 5 — direct CEC wake v1.1" --notes "Small TV application, not a HOME launcher. Preserves CleanFrame configuration. Uses the confirmed Sony CEC input HDMI300004 first; physical HDMI 3 is fallback if launching fails. CEC URI verified on owner's TV; installed APK test required."

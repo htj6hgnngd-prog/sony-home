@@ -12,6 +12,11 @@ class PortSelectorTest {
         eq(null,PortSelector.choose(Arrays.asList(in("HW4","HDMI 3","",false),in("HW11","HDMI 3","",false))));
         eq("custom",PortSelector.choose(Arrays.asList(in("custom","External input","HDMI 3",false))));
         eq(null,PortSelector.choose(Collections.emptyList()));
-        System.out.println("HDMI 3 selection: all 8 checks passed");
+        String confirmed="com.sony.dtv.tvinput.external/.ExternalTvInputService/HDMI300004";
+        List<String> standby=PortSelector.launchOrder(Collections.emptyList());
+        if(!standby.equals(Collections.singletonList(confirmed)))throw new AssertionError(standby);
+        List<String> fallback=PortSelector.launchOrder(Arrays.asList(in("HW4","HDMI 3","",false)));
+        if(!fallback.equals(Arrays.asList(confirmed,"HW4")))throw new AssertionError(fallback);
+        System.out.println("HDMI 3 selection and confirmed CEC device priority: all 10 checks passed");
     }
 }

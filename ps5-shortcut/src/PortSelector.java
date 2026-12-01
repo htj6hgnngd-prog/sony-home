@@ -11,6 +11,15 @@ final class PortSelector {
         Matcher m=HDMI.matcher(s==null?"":s);
         return m.find()?Integer.parseInt(m.group(1)):-1;
     }
+    static final String SONY_PS5="com.sony.dtv.tvinput.external/.ExternalTvInputService/HDMI300004";
+    // Try the exact CEC device confirmed on the owner's BRAVIA even in standby.
+    static List<String> launchOrder(List<Input> inputs) {
+        List<String> order=new ArrayList<>();
+        order.add(SONY_PS5);
+        String fallback=choose(inputs);
+        if(fallback!=null && !order.contains(fallback))order.add(fallback);
+        return order;
+    }
     static String choose(List<Input> inputs) {
         List<Input> matches=new ArrayList<>();
         for(Input i:inputs){
