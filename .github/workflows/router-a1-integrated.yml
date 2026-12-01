@@ -10,6 +10,9 @@ on:
       - 'router-a1/padavan-overrides.config'
       - 'router-a1/verify_trx.py'
   workflow_dispatch:
+concurrency:
+  group: a1-integrated-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
@@ -67,6 +70,8 @@ jobs:
           python3 router-a1/integration/profile-store.test.py
           python3 router-a1/failover/test_routing.py -v
           python3 router-a1/failover/test_runtime.py -v
+          python3 router-a1/failover/test_health.py -v
+          sh -n router-a1/integration/a1-health
           python3 router-a1/failover/test_policy.py -v
           python3 router-a1/integration/web-save.test.py
           PYTHONDONTWRITEBYTECODE=1 python3 router-a1/verify_trx.test.py
@@ -127,7 +132,7 @@ jobs:
           test -n "$(find candidate -name '*.trx' -print -quit)"
           # Validate the header-declared rootfs boundary before unpacking.
           python3 router-a1/verify_trx.py --padavan-rootfs candidate-rootfs.squashfs candidate/*.trx
-          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality usr/sbin/a1-failover etc_ro/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
+          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality usr/sbin/a1-failover usr/sbin/a1-health usr/bin/curl etc_ro/ca-certificates.crt etc_ro/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
           cmp router-a1/integration/fingerprint.fpt packed-rootfs/etc_ro/a1-reality/firefox.fpt
           cmp router-a1/integration/domains packed-rootfs/etc_ro/a1-reality/domains
           cmp router-a1/integration/telegram-cidrs packed-rootfs/etc_ro/a1-reality/telegram-cidrs
@@ -136,6 +141,10 @@ jobs:
           cmp router-a1/integration/web/A1_Reality.asp packed-rootfs/www/A1_Reality.asp
           cmp router-a1/integration/web/a1-reality-form.js packed-rootfs/www/a1-reality-form.js
           cmp router-a1/failover/decision.sh packed-rootfs/usr/sbin/a1-failover
+          cmp router-a1/integration/a1-health packed-rootfs/usr/sbin/a1-health
+          test -x packed-rootfs/usr/sbin/a1-health
+          test -x packed-rootfs/usr/bin/curl
+          test -s packed-rootfs/etc_ro/ca-certificates.crt
           test -x packed-rootfs/usr/sbin/a1-failover
           test -x packed-rootfs/usr/sbin/a1-reality
           test -x packed-rootfs/usr/sbin/lc-tunnel

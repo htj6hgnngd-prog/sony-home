@@ -1,0 +1,80 @@
+#!/bin/sh
+# A dedicated source and policy route force health requests through the same
+# transparent listener as LAN traffic. No second VPN process is started.
+set -eu
+source_ip=127.0.0.2
+port=19099
+mark=0x20000000
+table=196
+pref=10961
+ca=/etc_ro/ca-certificates.crt
+
+route_rule() {
+	ip -4 rule show | grep -Eq "^$pref:[[:space:]]+from 127\\.0\\.0\\.2(/32)?[[:space:]]+lookup $table([[:space:]]|$)"
+}
+route_table() {
+	ip -4 route show table "$table" | grep -Eq '^local (default|0\.0\.0\.0/0) dev lo([[:space:]]|$)'
+}
+proxy_rule() {
+	iptables -t mangle "$1" PREROUTING ${2:+"$2"} -i lo -s "$source_ip/32" -p tcp --dport 443 -j TPROXY --on-port "$port" --tproxy-mark "$mark/$mark"
+}
+guard_rule() {
+	iptables -t filter "$1" OUTPUT ${2:+"$2"} -s "$source_ip/32" ! -o lo -j DROP
+}
+prepare() {
+	guard_rule -C "" || guard_rule -I 1
+	route_table || ip -4 route replace local 0.0.0.0/0 dev lo table "$table"
+	if ! route_rule; then
+		# A foreign rule at this priority must not be overwritten.
+		if ip -4 rule show | grep -q "^$pref:"; then return 1; fi
+		ip -4 rule add pref "$pref" from "$source_ip/32" lookup "$table"
+	fi
+	proxy_rule -C "" || proxy_rule -I 1
+}
+clear() {
+	while proxy_rule -D "" >/dev/null 2>&1; do :; done
+	if route_rule; then ip -4 rule del pref "$pref" from "$source_ip/32" lookup "$table"; fi
+	# Keep the egress guard even when VPN is off.
+}
+ready() {
+	route_rule && route_table && proxy_rule -C "" && guard_rule -C ""
+}
+probe() {
+	url=$1
+	shift
+	# HTTP status is intentionally not an error: a validated 403 still proves
+	# transport/TLS. No redirects, proxy env, insecure flags, or persistent body.
+	curl --disable --ipv4 --noproxy '*' --proto '=https' --cacert "$ca" \
+		--silent --head --output /dev/null --connect-timeout 4 --max-time 6 \
+		"$@" "$url" >/dev/null 2>&1
+}
+check() {
+	if ! ready >/dev/null 2>&1; then printf '%s\n' policy_error; return; fi
+	if ! command -v curl >/dev/null 2>&1 || [ ! -r "$ca" ]; then printf '%s\n' unknown; return; fi
+	now=$(date +%s)
+	case "$now" in ''|*[!0-9]*) printf '%s\n' unknown; return ;; esac
+	if [ "$now" -lt 1735689600 ]; then printf '%s\n' unknown; return; fi
+	# Linux 3.4 may not report MemAvailable; reclaimable estimate is conservative.
+	if ! awk '/^MemAvailable:/ {a=$2; have=1} /^MemFree:/ {f=$2} /^Buffers:/ {b=$2} /^Cached:/ {c=$2} /^Shmem:/ {s=$2} END {exit (have?a:f+b+c-s)<2048}' /proc/meminfo; then
+		printf '%s\n' unknown; return
+	fi
+	for url in https://example.com/ https://www.cloudflare.com/cdn-cgi/trace; do
+		if probe "$url" --interface "$source_ip"; then
+			if ready >/dev/null 2>&1; then printf '%s\n' healthy; else printf '%s\n' policy_error; fi
+			return
+		fi
+	done
+	if ! ready >/dev/null 2>&1; then printf '%s\n' policy_error; return; fi
+	# Distinguish loss of the VPN path from loss of direct internet, DNS or TLS.
+	for url in https://example.com/ https://www.cloudflare.com/cdn-cgi/trace; do
+		if probe "$url"; then printf '%s\n' down; return; fi
+	done
+	printf '%s\n' unknown
+}
+case "${1:-}" in
+	prepare) prepare ;;
+	clear) clear ;;
+	ready) ready ;;
+	check) check ;;
+	*) exit 2 ;;
+esac

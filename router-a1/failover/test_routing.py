@@ -39,6 +39,7 @@ exit 0
                 ("/etc/storage/a1-reality", state),
                 ("/var/run/a1-reality", runtime),
                 ("/etc_ro/a1-reality/telegram-cidrs", ROUTER / "integration/telegram-cidrs"),
+                ("/usr/sbin/a1-health", ROUTER / "integration/a1-health"),
             ):
                 script = script.replace(old, str(new))
             service = w / "service"

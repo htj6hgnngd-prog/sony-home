@@ -222,7 +222,7 @@ status() {
 	if [ -f "$runtime/status" ]; then
 		IFS= read -r token < "$runtime/status" || token=idle
 	fi
-	case "$token" in idle|running|retry|policy_error) ;; *) token=idle ;; esac
+	case "$token" in idle|running|retry|policy_error|connected|degraded|unknown) ;; *) token=idle ;; esac
 	if [ "$mode" = auto ]; then
 		printf '%s %s auto\n' "$active" "$token"
 	else
@@ -244,6 +244,7 @@ remove_rule() {
 }
 
 clear_policy() {
+	sh /usr/sbin/a1-health clear
 	remove_rule iptables mangle PREROUTING -i "$lan" -j A1_REALITY
 	remove_rule iptables filter FORWARD -i "$lan" -j A1_REALITY
 	remove_rule iptables nat PREROUTING -i "$lan" -j A1_REALITY_DNS
@@ -347,11 +348,18 @@ RULES
 		-j TPROXY --on-port "$port" --tproxy-mark "$mark/$mark"
 	remove_rule iptables mangle PREROUTING -i "$lan" -j A1_REALITY
 	iptables -t mangle -I PREROUTING 1 -i "$lan" -j A1_REALITY
+	sh /usr/sbin/a1-health prepare
 }
 
 update_status() {
 	printf '%s\n' "$1" > "$runtime/.status"
 	mv -f "$runtime/.status" "$runtime/status"
+}
+
+snapshot() {
+	read_active
+	generation
+	printf '%s %s %s\n' "$active" "$mode" "$gen"
 }
 
 watch() {
@@ -365,7 +373,10 @@ watch() {
 	failures=0
 	policy_ok=0
 	while :; do
-		read_active
+		snapshot_line=$("$0" snapshot 8>&-) || { sleep 15; continue; }
+		IFS=' ' read -r active mode gen <<EOF
+$snapshot_line
+EOF
 		slot_path "$active"
 		current=off
 		if [ "$active" != 0 ] && [ -s "$slot_file" ]; then current=$(sha256sum "$slot_file"); fi
@@ -401,6 +412,18 @@ watch() {
 			else
 				update_status running
 			fi
+			# A live PID is not evidence of REALITY or usable traffic.
+			result=$(sh /usr/sbin/a1-health check 8>&-) || result=unknown
+			case "$result" in
+				healthy) update_status connected; failures=0 ;;
+				down) update_status degraded ;;
+				policy_error) update_status policy_error; policy_ok=0; result=unknown ;;
+				*) update_status unknown; result=unknown ;;
+			esac
+			now=$(cut -d. -f1 /proc/uptime)
+			if [ "$mode" = auto ]; then "$0" sample "$active" "$gen" "$now" "$result" 8>&- || true; fi
+			next_line=$("$0" snapshot 8>&-) || next_line=$snapshot_line
+			if [ "$next_line" != "$snapshot_line" ]; then continue; fi
 		fi
 		sleep 15
 	done
@@ -410,7 +433,7 @@ mkdir -p "$runtime"
 chmod 0700 "$runtime"
 case "${1:-}" in
 	prepare) prepare_sets ;;
-	request|status|policy|sample)
+	request|status|policy|sample|snapshot)
 		exec 9> "$runtime/control.lock"
 		flock -x 9
 		case "$1" in
@@ -418,6 +441,7 @@ case "${1:-}" in
 			status) status ;;
 			policy) policy ;;
 			sample) shift; sample "$@" ;;
+			snapshot) snapshot ;;
 		esac
 		;;
 	dns-config)
