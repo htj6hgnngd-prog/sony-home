@@ -17,7 +17,7 @@ def main():
     if os.geteuid() != 0:
         raise RuntimeError("run in an isolated root network namespace")
     # Refuse to modify any namespace containing a non-loopback interface.
-    if len(list(Path("/sys/class/net").iterdir())) != 1 or not Path("/sys/class/net/lo").exists():
+    if {name for _, name in socket.if_nameindex()} != {"lo"}:
         raise RuntimeError("not a fresh isolated network namespace")
     run("ip", "link", "set", "lo", "up")
     run("sh", str(HEALTH), "prepare")
