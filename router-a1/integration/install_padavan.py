@@ -34,7 +34,7 @@ def main():
     overlay = root / ".a1-reality"
     overlay.mkdir()
     shutil.copyfile(args.client, overlay / "lc-tunnel")
-    for name in ("a1-reality", "domains", "fingerprint.fpt"):
+    for name in ("a1-reality", "domains", "fingerprint.fpt", "telegram-cidrs"):
         shutil.copyfile(integration / name, overlay / name)
 
     busybox_source = root / "configs/boards/busybox.config"
@@ -66,6 +66,7 @@ def main():
         ("a1-reality", "usr/sbin/a1-reality", "0755"),
         ("fingerprint.fpt", "etc_ro/a1-reality/firefox.fpt", "0644"),
         ("domains", "etc_ro/a1-reality/domains", "0644"),
+        ("telegram-cidrs", "etc_ro/a1-reality/telegram-cidrs", "0644"),
     )
     install = "".join(f"\tinstall -D -m {mode} $(ROOTDIR)/.a1-reality/{src} $(ROMFSDIR)/{dst}\n"
                       for src, dst, mode in files)

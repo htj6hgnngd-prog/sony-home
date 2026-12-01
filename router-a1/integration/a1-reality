@@ -5,6 +5,7 @@ state=/etc/storage/a1-reality
 runtime=/var/run/a1-reality
 client=/usr/sbin/lc-tunnel
 fingerprint=/etc_ro/a1-reality/firefox.fpt
+telegram_cidrs=/etc_ro/a1-reality/telegram-cidrs
 lan=br0
 port=19099
 mark=0x20000000
@@ -178,10 +179,30 @@ prepare_sets() {
 	ipset -exist create a1_reality6 hash:ip family inet6 maxelem 2048 timeout 3600
 }
 
+telegram_ranges() {
+	# Read-only, pinned CIDRs from core.telegram.org/resources/cidr.txt.
+	# Never download or execute untrusted firewall commands on the router.
+	case "$1" in
+		4) awk '/^[0-9.]+\/[0-9]+$/ {print}' "$telegram_cidrs" ;;
+		6) awk '/^[0-9a-fA-F:]+\/[0-9]+$/ {print}' "$telegram_cidrs" ;;
+		*) return 2 ;;
+	esac
+}
+
+telegram_drop_rules() {
+	for destination in $(telegram_ranges "$1"); do
+		printf '%s\n' "-A A1_REALITY -d $destination -j DROP"
+	done
+}
+
 policy() {
 	read_active
 	slot_path "$active"
 	[ "$active" != 0 ] && [ -s "$slot_file" ] || { clear_policy; return 0; }
+	# Reject a missing or empty policy asset instead of silently omitting ranges.
+	telegram4=$(telegram_ranges 4)
+	telegram6=$(telegram_ranges 6)
+	[ -n "$telegram4" ] && [ -n "$telegram6" ] || return 1
 	prepare_sets
 	ip -4 route replace local 0.0.0.0/0 dev lo table "$table"
 	if ! ip -4 rule show | grep -q "^$pref:"; then
@@ -201,6 +222,7 @@ policy() {
 -F A1_REALITY
 -A A1_REALITY -m connmark --mark $mark/$mark -j DROP
 -A A1_REALITY -m set --match-set a1_reality4 dst -j DROP
+$(telegram_drop_rules 4)
 -A A1_REALITY -p tcp --dport 853 -j REJECT
 -A A1_REALITY -p udp --dport 853 -j REJECT
 COMMIT
@@ -210,11 +232,12 @@ RULES
 	fi
 
 	# The Linux 3.4 client path is IPv4. Block classified IPv6 at forwarding.
-	ip6tables-restore --noflush <<'RULES'
+	ip6tables-restore --noflush <<RULES
 *filter
 :A1_REALITY - [0:0]
 -F A1_REALITY
 -A A1_REALITY -m set --match-set a1_reality6 dst -j DROP
+$(telegram_drop_rules 6)
 -A A1_REALITY -p tcp -m multiport --dports 53,853 -j REJECT
 -A A1_REALITY -p udp -m multiport --dports 53,853 -j REJECT
 COMMIT
@@ -235,6 +258,9 @@ RULES
 		iptables -t mangle -A A1_REALITY -d "$destination" -j RETURN
 	done
 	iptables -t mangle -A A1_REALITY -p tcp --dport 53 -j RETURN
+	for destination in $telegram4; do
+		iptables -t mangle -A A1_REALITY -p tcp -d "$destination" -j CONNMARK --set-xmark "$mark/$mark"
+	done
 	iptables -t mangle -A A1_REALITY -p tcp -m set --match-set a1_reality4 dst \
 		-j CONNMARK --set-xmark "$mark/$mark"
 	iptables -t mangle -A A1_REALITY -p tcp -m connmark --mark "$mark/$mark" \
