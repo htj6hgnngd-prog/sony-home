@@ -1,0 +1,68 @@
+name: Build PS5 HDMI 3 shortcut
+on:
+  push:
+    branches: [cleanframe-ru]
+    paths: ['ps5-shortcut/**', '.github/workflows/ps5-shortcut.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Test HDMI selection and prepare original logo
+        run: |
+          cd ps5-shortcut
+          mkdir -p testclasses res/drawable-nodpi out/classes out/dex
+          javac -d testclasses src/PortSelector.java tests/PortSelectorTest.java
+          java -cp testclasses local.sony.ps5shortcut.PortSelectorTest
+          python3 -m pip install --quiet Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          im=Image.open('../app/src/main/res/drawable-nodpi/brand_ps5.png').convert('RGBA')
+          alpha=im.getchannel('A')
+          assert alpha.getextrema()[0]==0, 'Expected transparent original logo'
+          alpha=alpha.crop(alpha.getbbox())
+          logo=Image.new('RGBA', alpha.size, 'white')
+          logo.putalpha(alpha)
+          for name, size, limit in [('ps5',(256,256),(244,244)),('banner',(320,180),(296,150))]:
+              pic=logo.copy()
+              pic.thumbnail(limit,Image.Resampling.LANCZOS)
+              canvas=Image.new('RGBA',size,(0,0,0,0))
+              canvas.alpha_composite(pic,((size[0]-pic.width)//2,(size[1]-pic.height)//2))
+              canvas.save('res/drawable-nodpi/'+name+'.png')
+          PY
+      - name: Compile and sign shortcut
+        run: |
+          cd ps5-shortcut
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          API="$ANDROID_HOME/platforms/android-35/android.jar"
+          "$BT/aapt2" compile --dir res -o out/res.zip
+          "$BT/aapt2" link -I "$API" --manifest AndroidManifest.xml -o out/unsigned.apk out/res.zip
+          javac --release 8 -cp "$API" -d out/classes src/*.java
+          "$BT/d8" --min-api 26 --lib "$API" --output out/dex $(find out/classes -name '*.class')
+          (cd out/dex && zip ../unsigned.apk classes.dex)
+          "$BT/zipalign" -f 4 out/unsigned.apk out/aligned.apk
+          keytool -genkeypair -keystore out/signing.p12 -storetype PKCS12 -storepass android -keypass android -alias ps5 -dname "CN=PS5 Shortcut" -keyalg RSA -keysize 2048 -validity 10000
+          "$BT/apksigner" sign --ks out/signing.p12 --ks-pass pass:android --out out/PS5-HDMI3.apk out/aligned.apk
+          "$BT/apksigner" verify --verbose out/PS5-HDMI3.apk
+          "$BT/aapt" dump badging out/PS5-HDMI3.apk | tee out/apk-info.txt
+          grep -F "package: name='local.sony.ps5shortcut'" out/apk-info.txt
+          grep -F "sdkVersion:'26'" out/apk-info.txt
+          ! "$BT/aapt" dump xmltree out/PS5-HDMI3.apk AndroidManifest.xml | grep -q 'android.intent.category.HOME'
+          cd out
+          sha256sum PS5-HDMI3.apk > PS5-SHA256SUMS
+      - name: Publish verified shortcut
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create ps5-hdmi3-v1.0 ps5-shortcut/out/PS5-HDMI3.apk ps5-shortcut/out/PS5-SHA256SUMS --target "$GITHUB_SHA" --title "PlayStation 5 — HDMI 3 shortcut" --notes "Small TV application, not a HOME launcher. Preserves CleanFrame configuration. Selects HDMI 3 by the TV's reported input label and uses Android TV passthrough. Physical TV test required."
