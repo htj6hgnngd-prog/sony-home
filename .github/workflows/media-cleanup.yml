@@ -1,0 +1,52 @@
+name: Build media cleanup shortcut
+on:
+  push:
+    branches: [cleanframe-ru]
+    paths: ['media-cleanup/**', '.github/workflows/media-cleanup.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Verify safe cleanup target selection
+        run: |
+          cd media-cleanup
+          mkdir -p testclasses out/classes out/dex
+          javac -d testclasses src/Targets.java tests/TargetsTest.java
+          java -cp testclasses local.sony.mediacleanup.TargetsTest
+      - name: Compile and sign shortcut
+        run: |
+          cd media-cleanup
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          API="$ANDROID_HOME/platforms/android-35/android.jar"
+          "$BT/aapt2" compile --dir res -o out/res.zip
+          "$BT/aapt2" link -I "$API" --manifest AndroidManifest.xml -o out/unsigned.apk out/res.zip
+          javac --release 8 -cp "$API" -d out/classes src/*.java
+          "$BT/d8" --min-api 26 --lib "$API" --output out/dex $(find out/classes -name '*.class')
+          (cd out/dex && zip ../unsigned.apk classes.dex)
+          "$BT/zipalign" -f 4 out/unsigned.apk out/aligned.apk
+          keytool -genkeypair -keystore out/signing.p12 -storetype PKCS12 -storepass android -keypass android -alias cleanup -dname "CN=Media Cleanup" -keyalg RSA -keysize 2048 -validity 10000
+          "$BT/apksigner" sign --ks out/signing.p12 --ks-pass pass:android --out out/Media-Cleanup.apk out/aligned.apk
+          "$BT/apksigner" verify --verbose out/Media-Cleanup.apk
+          "$BT/aapt" dump badging out/Media-Cleanup.apk | tee out/apk-info.txt
+          grep -F "package: name='local.sony.mediacleanup'" out/apk-info.txt
+          grep -F "sdkVersion:'26'" out/apk-info.txt
+          ! "$BT/aapt" dump xmltree out/Media-Cleanup.apk AndroidManifest.xml | grep -q 'android.intent.category.HOME'
+          cd out
+          sha256sum Media-Cleanup.apk > Cleanup-SHA256SUMS
+      - name: Publish verified shortcut
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create media-cleanup-v1.0 media-cleanup/out/Media-Cleanup.apk media-cleanup/out/Cleanup-SHA256SUMS --target "$GITHUB_SHA" --title "Очистка памяти — фоновые медиаприложения" --notes "Android 8+. Media-only background process termination request; no deletion, force stop, data clearing, root or launcher replacement. Physical TV test required."
