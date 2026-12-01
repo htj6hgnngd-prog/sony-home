@@ -41,14 +41,49 @@ jobs:
           alpha=im.getchannel('A')
           assert alpha.getextrema()[0]==0, 'Expected transparent original logo'
           alpha=alpha.crop(alpha.getbbox())
+          width,height=alpha.size
           logo=Image.new('RGBA', alpha.size, 'white')
           logo.putalpha(alpha)
-          for name, size, limit in [('ps5',(256,256),(244,244)),('banner',(320,180),(296,150))]:
-              pic=logo.copy()
-              pic.thumbnail(limit,Image.Resampling.LANCZOS)
-              canvas=Image.new('RGBA',size,(0,0,0,0))
-              canvas.alpha_composite(pic,((size[0]-pic.width)//2,(size[1]-pic.height)//2))
-              canvas.save('res/drawable-nodpi/'+name+'.png')
+          # CleanFrame exports every Android app icon as a square 128px PNG.
+          # The old long wordmark occupies only a thin strip in that square.
+          # Keep the original PS symbol and PS5 lettering, but stack them.
+          columns=[alpha.crop((x,0,x+1,height)).getbbox() is None for x in range(width)]
+          gaps=[]
+          start=None
+          for x,empty in enumerate(columns+[False]):
+              if empty and start is None: start=x
+              if not empty and start is not None:
+                  if width*.12 <= (start+x)/2 <= width*.42: gaps.append((x-start,start,x))
+                  start=None
+          assert gaps, 'Cannot isolate original PS symbol without changing it'
+          _,left,right=max(gaps)
+          symbol=logo.crop((0,0,left,height))
+          word=logo.crop((right,0,width,height))
+          symbol=symbol.crop(symbol.getbbox());word=word.crop(word.getbbox())
+          assert symbol.width/symbol.height < 2 and word.width/word.height > 2
+          def fit(im,limit):
+              scale=min(limit[0]/im.width,limit[1]/im.height)
+              return im.resize((round(im.width*scale),round(im.height*scale)),Image.Resampling.LANCZOS)
+          canvas=Image.new('RGBA',(256,256),(0,0,0,0))
+          s=fit(symbol,(180,157));t=fit(word,(242,68))
+          gap=12; y=(256-s.height-gap-t.height)//2
+          canvas.alpha_composite(s,((256-s.width)//2,y))
+          canvas.alpha_composite(t,((256-t.width)//2,y+s.height+gap))
+          # Regression: measure the actual alpha bounding box at CleanFrame's 72px icon height.
+          old=Image.new('RGBA',(256,256),(0,0,0,0))
+          oldpic=logo.copy();oldpic.thumbnail((244,244),Image.Resampling.LANCZOS)
+          old.alpha_composite(oldpic,((256-oldpic.width)//2,(256-oldpic.height)//2))
+          def visible_height(icon):
+              box=icon.resize((72,72),Image.Resampling.LANCZOS).getchannel('A').point(lambda a:255 if a>64 else 0).getbbox()
+              return box[3]-box[1]
+          assert visible_height(old)<36, 'Old icon must reproduce the tiny mark'
+          assert visible_height(canvas)>=54, 'PS5 icon must have comparable height to adjacent app icons'
+          assert visible_height(canvas)>=1.7*visible_height(old)
+          canvas.save('res/drawable-nodpi/ps5.png')
+          banner=Image.new('RGBA',(320,180),(0,0,0,0))
+          p=fit(logo,(296,150));banner.alpha_composite(p,((320-p.width)//2,(180-p.height)//2))
+          banner.save('res/drawable-nodpi/banner.png')
+          print('Visible height at 72px: old',visible_height(old),'new',visible_height(canvas))
           PY
       - name: Compile and sign shortcut
         run: |
@@ -62,16 +97,16 @@ jobs:
           (cd out/dex && zip ../unsigned.apk classes.dex)
           "$BT/zipalign" -f 4 out/unsigned.apk out/aligned.apk
           keytool -genkeypair -keystore out/signing.p12 -storetype PKCS12 -storepass android -keypass android -alias ps5 -dname "CN=PS5 Shortcut" -keyalg RSA -keysize 2048 -validity 10000
-          "$BT/apksigner" sign --ks out/signing.p12 --ks-pass pass:android --out out/PS5-CEC.apk out/aligned.apk
-          "$BT/apksigner" verify --verbose out/PS5-CEC.apk
-          "$BT/aapt" dump badging out/PS5-CEC.apk | tee out/apk-info.txt
+          "$BT/apksigner" sign --ks out/signing.p12 --ks-pass pass:android --out out/PS5-CEC-1.2.apk out/aligned.apk
+          "$BT/apksigner" verify --verbose out/PS5-CEC-1.2.apk
+          "$BT/aapt" dump badging out/PS5-CEC-1.2.apk | tee out/apk-info.txt
           grep -F "package: name='local.sony.ps5shortcut'" out/apk-info.txt
           grep -F "sdkVersion:'26'" out/apk-info.txt
-          ! "$BT/aapt" dump xmltree out/PS5-CEC.apk AndroidManifest.xml | grep -q 'android.intent.category.HOME'
+          ! "$BT/aapt" dump xmltree out/PS5-CEC-1.2.apk AndroidManifest.xml | grep -q 'android.intent.category.HOME'
           cd out
-          sha256sum PS5-CEC.apk > PS5-SHA256SUMS
+          sha256sum PS5-CEC-1.2.apk > PS5-SHA256SUMS
       - name: Publish verified shortcut
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ps5-cec-v1.1 ps5-shortcut/out/PS5-CEC.apk ps5-shortcut/out/PS5-SHA256SUMS --target "$GITHUB_SHA" --title "PlayStation 5 — direct CEC wake v1.1" --notes "Small TV application, not a HOME launcher. Preserves CleanFrame configuration. Uses the confirmed Sony CEC input HDMI300004 first; physical HDMI 3 is fallback if launching fails. CEC URI verified on owner's TV; installed APK test required."
+          gh release create ps5-cec-v1.2 ps5-shortcut/out/PS5-CEC-1.2.apk ps5-shortcut/out/PS5-SHA256SUMS --target "$GITHUB_SHA" --title "PlayStation 5 — direct CEC wake v1.2" --notes "Small TV application, not a HOME launcher. Preserves CleanFrame configuration. Uses the confirmed Sony CEC input HDMI300004 first; physical HDMI 3 is fallback if launching fails. CEC wake already confirmed on owner's TV in v1.1. Enlarged stacked original white PS symbol and PS5 wordmark for square icon slots; no launch code changes."
