@@ -18,6 +18,7 @@ jobs:
           sh -n router-a1/failover/decision.sh
           python3 router-a1/failover/test_policy.py -v
           python3 router-a1/failover/test_routing.py -v
+          python3 router-a1/failover/test_runtime.py -v
       - name: Verify existing firmware profile storage and parser
         run: |
           python3 router-a1/integration/profile-store.test.py
