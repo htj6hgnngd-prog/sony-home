@@ -4,6 +4,10 @@ on:
     branches: [rt-n11p-a1]
     paths:
       - '.github/workflows/router-a1-integrated.yml'
+      - '.github/workflows/router-a1-vless-build.yml'
+      - 'router-a1/integration/**'
+      - 'router-a1/padavan-overrides.config'
+      - 'router-a1/verify_trx.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -124,6 +128,8 @@ jobs:
           cmp router-a1/integration/domains packed-rootfs/etc_ro/a1-reality/domains
           cmp router-a1/integration/a1-reality packed-rootfs/usr/sbin/a1-reality
           cmp router-a1/integration/reality-profile.js packed-rootfs/www/a1-reality-profile.js
+          cmp router-a1/integration/web/A1_Reality.asp packed-rootfs/www/A1_Reality.asp
+          cmp router-a1/integration/web/a1-reality-form.js packed-rootfs/www/a1-reality-form.js
           test -x packed-rootfs/usr/sbin/a1-reality
           test -x packed-rootfs/usr/sbin/lc-tunnel
           cmp client/lc-tunnel packed-rootfs/usr/sbin/lc-tunnel

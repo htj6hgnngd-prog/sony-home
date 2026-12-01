@@ -11,6 +11,7 @@
 <select id="reality-slot">
 <option value="1">Профиль 1</option><option value="2">Профиль 2</option>
 <option value="3">Профиль 3</option><option value="4">Профиль 4</option>
+<option value="5">Профиль 5</option>
 </select>
 <label for="reality-profile">VLESS-ссылка или JSON</label>
 <textarea id="reality-profile" rows="6" maxlength="16000" spellcheck="false" class="input-xxlarge"></textarea>

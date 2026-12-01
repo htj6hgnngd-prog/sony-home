@@ -90,7 +90,7 @@ subscriptionLoad.addEventListener('click', async () => {
     label.hidden = false;
     input.value = subscriptionProfiles[0].link;
     subscription.value = '';
-    result.textContent = 'Выберите сервер и сохраните его в один из четырёх профилей.';
+    result.textContent = 'Выберите сервер и сохраните его в один из пяти профилей.';
   } catch {
     result.textContent = 'Список недоступен или не содержит совместимых профилей. Если провайдер блокирует загрузку из браузера, вставьте список VLESS-ссылок.';
   } finally {
