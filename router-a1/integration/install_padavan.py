@@ -37,6 +37,8 @@ def main():
     for name in ("a1-reality", "domains", "fingerprint.fpt", "telegram-cidrs"):
         shutil.copyfile(integration / name, overlay / name)
 
+    shutil.copyfile(integration.parent / "failover/decision.sh", overlay / "a1-failover")
+
     busybox_source = root / "configs/boards/busybox.config"
     for applet in ("CMP", "MKTEMP", "SHA256SUM"):
         replace_once(busybox_source, f"# CONFIG_{applet} is not set", f"CONFIG_{applet}=y")
@@ -64,6 +66,7 @@ def main():
     files = (
         ("lc-tunnel", "usr/sbin/lc-tunnel", "0755"),
         ("a1-reality", "usr/sbin/a1-reality", "0755"),
+        ("a1-failover", "usr/sbin/a1-failover", "0755"),
         ("fingerprint.fpt", "etc_ro/a1-reality/firefox.fpt", "0644"),
         ("domains", "etc_ro/a1-reality/domains", "0644"),
         ("telegram-cidrs", "etc_ro/a1-reality/telegram-cidrs", "0644"),

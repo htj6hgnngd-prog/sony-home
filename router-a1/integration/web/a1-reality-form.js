@@ -24,7 +24,7 @@ async function request(path, body) {
 async function refresh(includeDomains = false) {
   const status = await request('status', '');
   const lines = status.split('\n');
-  const [active, token] = lines.shift().split(' ');
+  const [active, token, mode] = lines.shift().split(' ');
   const saved = new Set();
   while (lines.length && lines[0]) saved.add(lines.shift());
   for (const option of slots.options) {
@@ -38,7 +38,7 @@ async function refresh(includeDomains = false) {
     running: 'Клиент запущен. Подключение к серверу проверяется при обращении к сервису через VPN.',
     policy_error: 'Маршрутизация не загрузилась. Клиент ждёт повторной попытки.'
   };
-  state.textContent = labels[token] ?? 'Состояние клиента неизвестно.';
+  state.textContent = (labels[token] ?? 'Состояние клиента неизвестно.') + (mode === 'auto' ? ' Автоматический режим: ожидается интеграция проверки туннеля.' : '');
 }
 
 const subscription = document.getElementById('reality-subscription');
@@ -118,7 +118,7 @@ form.addEventListener('submit', async (event) => {
       if (!window.confirm('Удалить выбранный профиль?')) return;
       body = 'delete ' + slots.value + '\n';
     } else {
-      body = 'select ' + (action === 'off' ? '0' : slots.value) + '\n';
+      body = (action === 'auto' ? 'auto ' : 'select ') + (action === 'off' ? '0' : slots.value) + '\n';
     }
     const reply = await request('save', body);
     if (reply === 'INVALID') {

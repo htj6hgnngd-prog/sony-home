@@ -6,6 +6,7 @@ on:
       - '.github/workflows/router-a1-integrated.yml'
       - '.github/workflows/router-a1-vless-build.yml'
       - 'router-a1/integration/**'
+      - 'router-a1/failover/decision.sh'
       - 'router-a1/padavan-overrides.config'
       - 'router-a1/verify_trx.py'
   workflow_dispatch:
@@ -65,6 +66,8 @@ jobs:
           node router-a1/integration/reality-profile.test.js
           python3 router-a1/integration/profile-store.test.py
           python3 router-a1/failover/test_routing.py -v
+          python3 router-a1/failover/test_runtime.py -v
+          python3 router-a1/failover/test_policy.py -v
           python3 router-a1/integration/web-save.test.py
           PYTHONDONTWRITEBYTECODE=1 python3 router-a1/verify_trx.test.py
           sh -n router-a1/integration/a1-reality
@@ -124,7 +127,7 @@ jobs:
           test -n "$(find candidate -name '*.trx' -print -quit)"
           # Validate the header-declared rootfs boundary before unpacking.
           python3 router-a1/verify_trx.py --padavan-rootfs candidate-rootfs.squashfs candidate/*.trx
-          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality etc_ro/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
+          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality usr/sbin/a1-failover etc_ro/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
           cmp router-a1/integration/fingerprint.fpt packed-rootfs/etc_ro/a1-reality/firefox.fpt
           cmp router-a1/integration/domains packed-rootfs/etc_ro/a1-reality/domains
           cmp router-a1/integration/telegram-cidrs packed-rootfs/etc_ro/a1-reality/telegram-cidrs
@@ -132,6 +135,8 @@ jobs:
           cmp router-a1/integration/reality-profile.js packed-rootfs/www/a1-reality-profile.js
           cmp router-a1/integration/web/A1_Reality.asp packed-rootfs/www/A1_Reality.asp
           cmp router-a1/integration/web/a1-reality-form.js packed-rootfs/www/a1-reality-form.js
+          cmp router-a1/failover/decision.sh packed-rootfs/usr/sbin/a1-failover
+          test -x packed-rootfs/usr/sbin/a1-failover
           test -x packed-rootfs/usr/sbin/a1-reality
           test -x packed-rootfs/usr/sbin/lc-tunnel
           cmp client/lc-tunnel packed-rootfs/usr/sbin/lc-tunnel

@@ -23,6 +23,7 @@
 <label><input id="reality-fragment" type="checkbox"> Фрагментация TLS ClientHello для VLESS-ссылки</label>
 <button class="btn btn-primary" type="submit" value="save">Сохранить</button>
 <button class="btn" type="submit" value="activate">Включить выбранный</button>
+<button class="btn" type="submit" value="auto">Автоматический режим (подготовка)</button>
 <button class="btn" type="submit" value="off">Выключить VPN</button>
 <button class="btn" type="submit" value="delete">Удалить выбранный</button>
 <h2>Домены через VPN</h2>
