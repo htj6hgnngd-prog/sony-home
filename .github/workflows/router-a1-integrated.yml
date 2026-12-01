@@ -6,7 +6,7 @@ on:
       - '.github/workflows/router-a1-integrated.yml'
       - '.github/workflows/router-a1-vless-build.yml'
       - 'router-a1/integration/**'
-      - 'router-a1/failover/decision.sh'
+      - 'router-a1/failover/**'
       - 'router-a1/padavan-overrides.config'
       - 'router-a1/verify_trx.py'
   workflow_dispatch:

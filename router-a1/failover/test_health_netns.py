@@ -47,7 +47,7 @@ def main():
                         with ctx.wrap_socket(raw, server_side=True) as tls:
                             tls.settimeout(3)
                             tls.recv(4096)
-                            tls.sendall(b"HTTP/1.1 403 Forbidden\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n")
+                            tls.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                     except ssl.SSLError:
                         raw.close()  # expected when client rejects the certificate hostname
             except Exception as exc:
@@ -56,8 +56,9 @@ def main():
         worker.start()
         base = ["curl", "--disable", "--noproxy", "*", "--ipv4", "--interface", "127.0.0.2",
                 "--cacert", cert, "--silent", "--head", "--connect-timeout", "3", "--max-time", "5"]
-        result = run(*base, "--resolve", "probe.invalid:443:198.51.100.10",
-                     "https://probe.invalid/", capture_output=True, text=True)
+        result = subprocess.run(base + ["--show-error", "--resolve", "probe.invalid:443:198.51.100.10",
+                     "https://probe.invalid/"], capture_output=True, text=True, timeout=8)
+        assert result.returncode == 0, (result.stderr, seen, errors)
         assert "403 Forbidden" in result.stdout, result.stdout
         bad = subprocess.run(base + ["--resolve", "wrong.invalid:443:198.51.100.10",
                                     "https://wrong.invalid/"], timeout=8, capture_output=True)
