@@ -17,7 +17,27 @@ permissions:
   contents: read
   actions: read
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate expensive build on host regressions
+        run: |
+          sh -n router-a1/integration/a1-reality
+          sh -n router-a1/integration/a1-health
+          sh -n router-a1/failover/decision.sh
+          python3 router-a1/failover/test_policy.py -v
+          python3 router-a1/failover/test_runtime.py -v
+          python3 router-a1/failover/test_routing.py -v
+          python3 router-a1/failover/test_health.py -v
+          python3 router-a1/integration/profile-store.test.py
+          python3 router-a1/integration/web-save.test.py
+          node router-a1/integration/reality-profile.test.js
+          python3 router-a1/verify_trx.test.py
+          sudo modprobe xt_TPROXY
+          sudo unshare --net python3 router-a1/failover/test_health_netns.py
   client:
+    needs: preflight
     uses: ./.github/workflows/router-a1-vless-build.yml
   build:
     needs: client

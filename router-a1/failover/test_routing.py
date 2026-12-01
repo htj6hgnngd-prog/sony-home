@@ -39,6 +39,7 @@ exit 0
                 ("/etc/storage/a1-reality", state),
                 ("/var/run/a1-reality", runtime),
                 ("/etc_ro/a1-reality/telegram-cidrs", ROUTER / "integration/telegram-cidrs"),
+                ("/etc_ro/a1-reality/direct-domains", ROUTER / "integration/direct-domains"),
                 ("/usr/sbin/a1-health", ROUTER / "integration/a1-health"),
             ):
                 script = script.replace(old, str(new))
@@ -54,6 +55,19 @@ exit 0
                             rules.index("-p tcp -d 149.154.160.0/20 -j CONNMARK"))
             self.assertIn("-j TPROXY --on-port 19099", rules)
             self.assertNotIn("-p udp -j DROP", rules)
+            self.assertIn("create a1_direct4 hash:ip family inet", rules)
+            self.assertIn("create a1_direct6 hash:ip family inet6", rules)
+            direct = "-A A1_REALITY -m set --match-set a1_direct4 dst -j RETURN"
+            self.assertLess(rules.index(direct), rules.index("-A A1_REALITY -m set --match-set a1_reality4 dst -j DROP"))
+            self.assertLess(rules.index("mangle -A A1_REALITY -m set --match-set a1_direct4 dst -j RETURN"),
+                            rules.index("mangle -A A1_REALITY -p tcp -d 149.154.160.0/20"))
+            self.assertIn("-A A1_REALITY -m set --match-set a1_direct6 dst -j RETURN", rules)
+            self.assertIn("nat -A A1_REALITY_DNS -d 192.168.0.0/16 -j RETURN", rules)
+            dns = subprocess.check_output(["sh", service, "dns-config"], env=env, text=True)
+            self.assertIn("max-ttl=300", dns)
+            self.assertIn("max-cache-ttl=300", dns)
+            self.assertIn("ipset=/rutube.ru/a1_direct4,a1_direct6", dns)
+
 
 if __name__ == "__main__":
     unittest.main()
