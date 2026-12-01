@@ -49,15 +49,64 @@ jobs:
           node ../cleanframe-ru/test.mjs .
           python3 scripts/check.py
           python3 -m pip install --quiet fonttools brotli
+          # Original Manrope is Latin-only; use the complete, pinned OFL font.
+          fontref=b31870aff700ab7a1d74fa0c6887d95beb9e0037
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/$fontref/ofl/manrope/Manrope%5Bwght%5D.ttf" -o app/assets/Manrope-Variable.ttf
+          test "$(git hash-object app/assets/Manrope-Variable.ttf)" = 75274da58537d6123b14f2cd0c355ad4681fc2b3
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/$fontref/ofl/manrope/OFL.txt" -o app/assets/manrope-OFL.txt
+          sed -i 's/manrope.woff2) format("woff2")/Manrope-Variable.ttf) format("truetype")/;s/font-weight:400 700/font-weight:200 800/' app/assets/fonts.css
+          python3 scripts/check.py
           python3 - <<'PY'
           from fontTools.ttLib import TTFont
           from pathlib import Path
           required=set(map(ord,'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя'))
-          for f in [Path('app/assets/fonts/geist/Geist-Variable.ttf'),Path('app/assets/manrope.woff2')]:
+          for f in [Path('app/assets/fonts/geist/Geist-Variable.ttf'),Path('app/assets/Manrope-Variable.ttf')]:
               cmap=TTFont(f).getBestCmap()
               assert required <= set(cmap), f'{f}: missing Russian glyphs {required-set(cmap)}'
           print('Both fonts cover Russian Cyrillic.')
           PY
+      - name: Verify the actual localized UI in Chromium
+        working-directory: upstream
+        env:
+          CLEANFRAME_PUBLIC_FONTS: '1'
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          cat > scripts/check-ru-browser.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import {openPreview} from './browser.mjs';
+          const preview=await openPreview({publicFonts:true});
+          try {
+            const page=await preview.browser.newPage({viewport:{width:1920,height:1080}});
+            const errors=[];page.on('pageerror',e=>errors.push(e.message));
+            await page.addInitScript(()=>{
+              const catalog=[{appId:'com.phlox.tvwebbrowser',name:'TV Bro',kind:'app',icon:''},{appId:'ru.rutube.app.tv',name:'RUTUBE',kind:'app',icon:''},{appId:'com.google.android.youtube.tv',name:'YouTube',kind:'app',icon:''}];
+              window.CleanFrameAndroid={appsJson:()=>JSON.stringify(catalog),launch:id=>{window.lastLaunch=id;return '';},photosJson:()=>'[]',takeConfig:()=>'',is24Hour:()=>true};
+            });
+            await page.goto(preview.baseURL+'/home/');
+            await page.waitForFunction(()=>window.ShoreQA&&ShoreQA.ready());
+            assert.equal(await page.locator('[data-action="util.photo"]').getAttribute('aria-label'),'Фоторежим');
+            await page.evaluate(()=>ShoreQA.activate('util.photo'));
+            await page.waitForSelector('.stage.is-photo-mode .photo-date');
+            const photo=await page.locator('.stage.is-photo-mode .caption').evaluate(e=>{
+              const r=e.getBoundingClientRect(),s=document.querySelector('#stage').getBoundingClientRect();
+              return {x:(r.left+r.width/2-s.left)/s.width,y:(r.top+r.height/2-s.top)/s.height,size:parseFloat(getComputedStyle(e.querySelector('.clock')).fontSize),date:e.querySelector('.photo-date').textContent};
+            });
+            assert.ok(Math.abs(photo.x-.5)<.03&&Math.abs(photo.y-.5)<.03,JSON.stringify(photo));
+            assert.ok(photo.size>=240&&/[А-Яа-яЁё]/.test(photo.date));
+            await page.evaluate(()=>window.CleanFrameHome());
+            await page.waitForFunction(()=>!document.querySelector('.stage.is-photo-mode'));
+            assert.ok(await page.locator('[data-action="home.app.browser"]').count());
+            await page.evaluate(()=>ShoreQA.activate('home.app.browser'));
+            assert.equal(await page.evaluate(()=>window.lastLaunch),'com.phlox.tvwebbrowser');
+            await page.evaluate(()=>ShoreQA.scene('settings'));
+            await page.waitForSelector('.settings-group');
+            assert.ok((await page.locator('.settings-overview').innerText()).includes('Типографика'));
+            assert.deepEqual(errors,[]);
+            console.log('Rendered Russian settings, centered photo clock, browser launch and Home navigation verified.');
+          } finally {await preview.close();}
+          JS
+          node scripts/check-ru-browser.mjs
       - name: Compile and validate APK
         working-directory: upstream/android
         run: |
