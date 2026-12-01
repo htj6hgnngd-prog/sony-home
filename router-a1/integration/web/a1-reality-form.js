@@ -6,6 +6,7 @@ const result = document.getElementById('reality-result');
 const state = document.getElementById('reality-state');
 const slots = document.getElementById('reality-slot');
 const domains = document.getElementById('reality-domains');
+const directDomains = document.getElementById('reality-direct-domains');
 const buttons = [...form.querySelectorAll('button')];
 
 async function request(path, body) {
@@ -31,7 +32,11 @@ async function refresh(includeDomains = false) {
     option.textContent = 'Профиль ' + option.value +
       (option.value === active ? ' · выбран' : saved.has(option.value) ? ' · сохранён' : ' · пуст');
   }
-  if (includeDomains) domains.value = lines.slice(1).join('\n');
+  if (includeDomains) {
+    const [vpnList, directList] = lines.slice(1).join('\n').split('\n\n');
+    domains.value = vpnList ?? '';
+    directDomains.value = directList ?? '';
+  }
   const labels = {
     idle: 'VPN выключен.',
     retry: 'Клиент запускается или ждёт повторной попытки.',
@@ -115,8 +120,8 @@ form.addEventListener('submit', async (event) => {
       const p = parseRealityInput(input.value, document.getElementById('reality-fragment').checked);
       body = ['save ' + slots.value, p.node, p.port, p.sni, p.public_key, p.short_id, p.flow,
         p.fragment ? '1' : '0', p.uuid].join('\n') + '\n';
-    } else if (action === 'domains') {
-      body = 'domains 0\n' + domains.value.trim().toLowerCase() + '\n';
+    } else if (action === 'domains' || action === 'direct-domains') {
+      body = action + ' 0\n' + (action === 'domains' ? domains : directDomains).value.trim().toLowerCase() + '\n';
     } else if (action === 'delete') {
       if (!window.confirm('Удалить выбранный профиль?')) return;
       body = 'delete ' + slots.value + '\n';
@@ -136,7 +141,7 @@ form.addEventListener('submit', async (event) => {
     result.textContent = action === 'save'
       ? 'Профиль сохранён. Чтобы включить VPN, выберите «Включить выбранный».'
       : 'Настройки приняты. Изменение подключения может занять до 15 секунд.';
-    await refresh(action === 'domains');
+    await refresh(action === 'domains' || action === 'direct-domains');
   } catch (error) {
     result.textContent = error.message === 'Войдите в панель Padavan из локальной сети по HTTPS.'
       ? error.message : 'Операция не выполнена. Проверьте формат и соединение с роутером.';

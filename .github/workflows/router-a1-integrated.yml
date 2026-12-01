@@ -158,6 +158,7 @@ jobs:
           cmp router-a1/integration/fingerprint.fpt packed-rootfs/etc_ro/a1-reality/firefox.fpt
           cmp router-a1/integration/domains packed-rootfs/etc_ro/a1-reality/domains
           cmp router-a1/integration/telegram-cidrs packed-rootfs/etc_ro/a1-reality/telegram-cidrs
+          cmp router-a1/integration/direct-domains packed-rootfs/etc_ro/a1-reality/direct-domains
           cmp router-a1/integration/a1-reality packed-rootfs/usr/sbin/a1-reality
           cmp router-a1/integration/reality-profile.js packed-rootfs/www/a1-reality-profile.js
           cmp router-a1/integration/web/A1_Reality.asp packed-rootfs/www/A1_Reality.asp

@@ -29,7 +29,11 @@
 <h2>Домены через VPN</h2>
 <label for="reality-domains">Один домен на строку</label>
 <textarea id="reality-domains" rows="7" maxlength="2048" spellcheck="false" class="input-xxlarge"></textarea>
-<button class="btn" type="submit" value="domains">Сохранить домены</button>
+<button class="btn" type="submit" value="domains">Сохранить домены VPN</button>
+<h2>Домены напрямую</h2>
+<label for="reality-direct-domains">Явные исключения имеют приоритет над VPN</label>
+<textarea id="reality-direct-domains" rows="7" maxlength="2048" spellcheck="false" class="input-xxlarge"></textarea>
+<button class="btn" type="submit" value="direct-domains">Сохранить исключения</button>
 </form>
 <p id="reality-state" role="status"></p>
 <p id="reality-result" role="status"></p>

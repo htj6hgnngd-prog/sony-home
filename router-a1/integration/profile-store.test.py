@@ -21,6 +21,7 @@ def main():
         for original, substitute in (
             ("/etc/storage/a1-reality", state), ("/var/run/a1-reality", runtime),
             ("/usr/sbin/lc-tunnel", dummy_client), ("/etc_ro/a1-reality/domains", domains),
+            ("/etc_ro/a1-reality/direct-domains", directory / "direct-domains"),
             ("/sbin/mtd_storage.sh", save), ("/sbin/restart_dhcpd", dns),
         ):
             script = script.replace(original, str(substitute))
@@ -52,9 +53,11 @@ def main():
         call("request", "delete 2\n")
         assert call("status").startswith("0 idle\n1\n\n")
         call("request", "domains 0\nyoutu.be\nexample.net\n")
-        assert call("dns-config").splitlines() == [
+        assert call("dns-config").splitlines()[:4] == [
+            "max-ttl=300", "max-cache-ttl=300",
             "ipset=/youtu.be/a1_reality4,a1_reality6", "ipset=/example.net/a1_reality4,a1_reality6",
         ]
+        assert "ipset=/rutube.ru/a1_direct4,a1_direct6" in call("dns-config")
         for malformed in ("..example.net", "foo/.example", "-a.example", "a-.example", " one.test"):
             call("request", f"domains 0\n{malformed}\n", code=2)
         assert "youtube.com" not in call("status")

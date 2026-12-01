@@ -34,7 +34,7 @@ def main():
     overlay = root / ".a1-reality"
     overlay.mkdir()
     shutil.copyfile(args.client, overlay / "lc-tunnel")
-    for name in ("a1-reality", "a1-health", "domains", "fingerprint.fpt", "telegram-cidrs"):
+    for name in ("a1-reality", "a1-health", "domains", "fingerprint.fpt", "telegram-cidrs", "direct-domains"):
         shutil.copyfile(integration / name, overlay / name)
 
     shutil.copyfile(integration.parent / "failover/decision.sh", overlay / "a1-failover")
@@ -71,6 +71,7 @@ def main():
         ("fingerprint.fpt", "etc_ro/a1-reality/firefox.fpt", "0644"),
         ("domains", "etc_ro/a1-reality/domains", "0644"),
         ("telegram-cidrs", "etc_ro/a1-reality/telegram-cidrs", "0644"),
+        ("direct-domains", "etc_ro/a1-reality/direct-domains", "0644"),
     )
     install = "".join(f"\tinstall -D -m {mode} $(ROOTDIR)/.a1-reality/{src} $(ROMFSDIR)/{dst}\n"
                       for src, dst, mode in files)

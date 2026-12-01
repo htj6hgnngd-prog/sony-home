@@ -40,6 +40,7 @@ exit 0
                 ("/var/run/a1-reality", runtime),
                 ("/etc_ro/a1-reality/telegram-cidrs", ROUTER / "integration/telegram-cidrs"),
                 ("/etc_ro/a1-reality/direct-domains", ROUTER / "integration/direct-domains"),
+                ("/etc_ro/a1-reality/domains", ROUTER / "integration/domains"),
                 ("/usr/sbin/a1-health", ROUTER / "integration/a1-health"),
             ):
                 script = script.replace(old, str(new))

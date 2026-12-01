@@ -146,6 +146,11 @@ domains_path() {
 	if [ -s "$state/domains" ]; then domain_file="$state/domains"; fi
 }
 
+direct_domains_path() {
+	direct_file=/etc_ro/a1-reality/direct-domains
+	if [ -s "$state/direct-domains" ]; then direct_file="$state/direct-domains"; fi
+}
+
 request() {
 	mkdir -p "$state"
 	chmod 0700 "$state"
@@ -166,7 +171,7 @@ request() {
 			;;
 		select:[1-5]|auto:[1-5]) [ -s "$slot_file" ] || return 2 ;;
 		select:0|delete:[1-5]) ;;
-		domains:0)
+		domains:0|direct-domains:0)
 			head -c 2049 > "$incoming"
 			[ "$(wc -c < "$incoming")" -le 2048 ] && validate_domains "$incoming" || return 2
 			;;
@@ -198,10 +203,10 @@ request() {
 				if [ "$replacement" = 0 ]; then rm -f "$state/auto"; fi
 			fi
 			;;
-		domains) cp "$incoming" "$state/.domains"; mv -f "$state/.domains" "$state/domains" ;;
+		domains|direct-domains) cp "$incoming" "$state/.$action"; mv -f "$state/.$action" "$state/$action" ;;
 	esac
 	if ! /sbin/mtd_storage.sh save >/dev/null 2>&1; then
-		rm -f "$state"/active "$state"/profile "$state"/profile.[12345] "$state"/domains "$state"/auto
+		rm -f "$state"/active "$state"/profile "$state"/profile.[12345] "$state"/domains "$state"/direct-domains "$state"/auto
 		cp -pR "$workspace/backup/." "$state/"
 		return 1
 	fi
@@ -211,8 +216,18 @@ request() {
 			if [ "$action" = delete ] && [ "$slot" = "$active" ]; then rm -f "$runtime/active"; fi
 			invalidate_samples ;;
 	esac
-	if [ "$action" = domains ]; then
-		/sbin/restart_dhcpd >/dev/null 2>&1
+	if [ "$action" = domains ] || [ "$action" = direct-domains ]; then
+		if [ "$action" = direct-domains ]; then
+			ipset flush a1_direct4 >/dev/null 2>&1 || true
+			ipset flush a1_direct6 >/dev/null 2>&1 || true
+		fi
+		if ! /sbin/restart_dhcpd >/dev/null 2>&1; then
+			rm -f "$state/$action"
+			if [ -f "$workspace/backup/$action" ]; then cp -p "$workspace/backup/$action" "$state/$action"; fi
+			/sbin/mtd_storage.sh save >/dev/null 2>&1 || true
+			/sbin/restart_dhcpd >/dev/null 2>&1 || true
+			return 1
+		fi
 	fi
 }
 
@@ -235,6 +250,9 @@ status() {
 	domains_path
 	printf '\n'
 	cat "$domain_file"
+	direct_domains_path
+	printf '\n'
+	cat "$direct_file"
 }
 
 remove_rule() {
@@ -258,6 +276,8 @@ chain() {
 prepare_sets() {
 	ipset -exist create a1_reality4 hash:ip family inet maxelem 2048 timeout 3600
 	ipset -exist create a1_reality6 hash:ip family inet6 maxelem 2048 timeout 3600
+	ipset -exist create a1_direct4 hash:ip family inet maxelem 1024 timeout 3600
+	ipset -exist create a1_direct6 hash:ip family inet6 maxelem 1024 timeout 3600
 }
 
 telegram_ranges() {
@@ -301,7 +321,12 @@ policy() {
 *filter
 :A1_REALITY - [0:0]
 -F A1_REALITY
+-A A1_REALITY -d 10.0.0.0/8 -j RETURN
+-A A1_REALITY -d 172.16.0.0/12 -j RETURN
+-A A1_REALITY -d 192.168.0.0/16 -j RETURN
+-A A1_REALITY -d 169.254.0.0/16 -j RETURN
 -A A1_REALITY -m connmark --mark $mark/$mark -j DROP
+-A A1_REALITY -m set --match-set a1_direct4 dst -j RETURN
 -A A1_REALITY -m set --match-set a1_reality4 dst -j DROP
 $(telegram_drop_rules 4)
 -A A1_REALITY -p tcp --dport 853 -j REJECT
@@ -317,6 +342,10 @@ RULES
 *filter
 :A1_REALITY - [0:0]
 -F A1_REALITY
+-A A1_REALITY -d fc00::/7 -j RETURN
+-A A1_REALITY -d fe80::/10 -j RETURN
+-A A1_REALITY -d ff00::/8 -j RETURN
+-A A1_REALITY -m set --match-set a1_direct6 dst -j RETURN
 -A A1_REALITY -m set --match-set a1_reality6 dst -j DROP
 $(telegram_drop_rules 6)
 -A A1_REALITY -p tcp -m multiport --dports 53,853 -j REJECT
@@ -328,6 +357,10 @@ RULES
 	fi
 
 	chain iptables nat A1_REALITY_DNS
+	iptables -t nat -A A1_REALITY_DNS -m addrtype --dst-type LOCAL -j RETURN
+	for destination in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16; do
+		iptables -t nat -A A1_REALITY_DNS -d "$destination" -j RETURN
+	done
 	iptables -t nat -A A1_REALITY_DNS -p udp --dport 53 -j REDIRECT --to-ports 53
 	iptables -t nat -A A1_REALITY_DNS -p tcp --dport 53 -j REDIRECT --to-ports 53
 	remove_rule iptables nat PREROUTING -i "$lan" -j A1_REALITY_DNS
@@ -339,6 +372,7 @@ RULES
 		iptables -t mangle -A A1_REALITY -d "$destination" -j RETURN
 	done
 	iptables -t mangle -A A1_REALITY -p tcp --dport 53 -j RETURN
+	iptables -t mangle -A A1_REALITY -m set --match-set a1_direct4 dst -j RETURN
 	for destination in $telegram4; do
 		iptables -t mangle -A A1_REALITY -p tcp -d "$destination" -j CONNMARK --set-xmark "$mark/$mark"
 	done
@@ -447,7 +481,12 @@ case "${1:-}" in
 	dns-config)
 		domains_path
 		if ! validate_domains "$domain_file"; then domain_file=/etc_ro/a1-reality/domains; fi
+		direct_domains_path
+		if ! validate_domains "$direct_file"; then direct_file=/etc_ro/a1-reality/direct-domains; fi
+		# DNS cache lifetime is well below the bounded ipset retention.
+		printf '%s\n' 'max-ttl=300' 'max-cache-ttl=300'
 		awk '{printf "ipset=/%s/a1_reality4,a1_reality6\n", $0}' "$domain_file"
+		awk '{printf "ipset=/%s/a1_direct4,a1_direct6\n", $0}' "$direct_file"
 		;;
 	watch) watch ;;
 	*) exit 2 ;;
