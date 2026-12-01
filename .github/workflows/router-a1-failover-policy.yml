@@ -20,6 +20,8 @@ jobs:
           python3 router-a1/failover/test_routing.py -v
           python3 router-a1/failover/test_runtime.py -v
           python3 router-a1/failover/test_health.py -v
+          sudo modprobe xt_TPROXY
+          sudo unshare --net python3 router-a1/failover/test_health_netns.py
       - name: Verify existing firmware profile storage and parser
         run: |
           python3 router-a1/integration/profile-store.test.py
