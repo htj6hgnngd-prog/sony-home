@@ -2,7 +2,10 @@ name: A1 failover decision tests
 on:
   push:
     branches: [rt-n11p-a1]
-    paths: ['router-a1/failover/**', '.github/workflows/router-a1-failover-policy.yml']
+    paths:
+      - 'router-a1/failover/**'
+      - 'router-a1/integration/**'
+      - '.github/workflows/router-a1-failover-policy.yml'
 permissions:
   contents: read
 jobs:

@@ -62,6 +62,30 @@ def main():
         call("request", "select 1\n")
         call("request", "select 0\n")
         assert call("status").startswith("0 idle\n1\n\n")
+        # V2: fifth profile is a first-class persistent slot, including rollback.
+        for slot in (3, 4):
+            call("request", f"save {slot}\n" + fields)
+        (work / "fail").touch()
+        call("request", "save 5\n" + fields, code=1)
+        assert not (state / "profile.5").exists()
+        (work / "fail").unlink()
+        call("request", "save 5\n" + fields.replace("server.example", "fifth.example"))
+        assert set(call("status").splitlines()[1:5]) == {"1", "3", "4", "5"}
+        call("request", "select 5\n")
+        assert call("status").startswith("5 idle\n")
+        assert (state / "profile.5").stat().st_mode & 0o777 == 0o600
+        (work / "fail").touch()
+        call("request", "save 5\n" + fields, code=1)
+        assert (state / "profile.5").read_text().startswith("fifth.example")
+        call("request", "delete 5\n", code=1)
+        assert call("status").startswith("5 idle\n")
+        assert (state / "profile.5").exists()
+        (work / "fail").unlink()
+        call("request", "delete 5\n")
+        assert call("status").startswith("0 idle\n")
+        assert not (state / "profile.5").exists()
+        call("request", "save 6\n" + fields, code=2)
+        assert 'value="5"' in (directory / "web/A1_Reality.asp").read_text()
     print("Profile storage, rollback, private status and domain validation passed")
 
 

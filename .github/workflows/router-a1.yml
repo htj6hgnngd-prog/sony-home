@@ -4,7 +4,8 @@ on:
     branches: [rt-n11p-a1]
     paths:
       - '.github/workflows/router-a1.yml'
-      - 'router-a1/**'
+      - 'router-a1/padavan-overrides.config'
+      - 'router-a1/verify_trx.py'
   workflow_dispatch:
 permissions:
   contents: read
