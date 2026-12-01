@@ -40,16 +40,20 @@ def main():
         errors = []
         def serve():
             try:
-                for _ in range(2):
+                for index in range(2):
                     raw, peer = listener.accept()
                     seen.append((raw.getsockname(), peer))
                     try:
                         with ctx.wrap_socket(raw, server_side=True) as tls:
                             tls.settimeout(3)
-                            tls.recv(4096)
+                            request = tls.recv(4096)
+                            if not request:
+                                if index == 0: raise RuntimeError('missing authenticated HTTP request')
+                                continue
                             tls.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                    except ssl.SSLError:
-                        raw.close()  # expected when client rejects the certificate hostname
+                    except (ssl.SSLError, BrokenPipeError, ConnectionResetError):
+                        raw.close()
+                        if index == 0: raise  # only the second request must reject the hostname
             except Exception as exc:
                 errors.append(repr(exc))
         worker = threading.Thread(target=serve, daemon=True)
