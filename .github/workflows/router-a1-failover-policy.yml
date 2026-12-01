@@ -1,0 +1,21 @@
+name: A1 failover decision tests
+on:
+  push:
+    branches: [rt-n11p-a1]
+    paths: ['router-a1/failover/**', '.github/workflows/router-a1-failover-policy.yml']
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate POSIX syntax and exercise actual decision code
+        run: |
+          sh -n router-a1/failover/decision.sh
+          python3 router-a1/failover/test_policy.py -v
+      - name: Verify existing firmware profile storage and parser
+        run: |
+          python3 router-a1/integration/profile-store.test.py
+          node router-a1/integration/reality-profile.test.js
+          sh -n router-a1/integration/a1-reality
