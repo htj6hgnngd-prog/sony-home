@@ -35,7 +35,7 @@ cooldown() {
     case "$1" in 1) printf '%s' "$c1";; 2) printf '%s' "$c2";; 3) printf '%s' "$c3";; 4) printf '%s' "$c4";; 5) printf '%s' "$c5";; esac
 }
 ban() {
-    until=$((now + 180))
+    until=$((now + ${2:-180}))
     case "$1" in 1) c1=$until;; 2) c2=$until;; 3) c3=$until;; 4) c4=$until;; 5) c5=$until;; esac
 }
 pick() {
@@ -72,7 +72,7 @@ else
         if [ "$trial" -ne 0 ]; then
             # A speed trial must improve by 25% or meet the configured floor.
             if [ "$rate" -lt "$target" ] && [ "$((rate * 4))" -lt "$((baseline * 5))" ] && is_available "$trial"; then
-                ban "$active"
+                ban "$active" 900
                 switch_to "$trial"
             fi
             trial=0 baseline=0 slow=0

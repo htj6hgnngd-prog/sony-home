@@ -30,7 +30,8 @@ class TestPolicy(unittest.TestCase):
         self.assertEqual(self.sample(100,1,"speed",4000),"keep 1")
         self.assertEqual(self.sample(400,1,"speed",4000),"keep 1")
         self.assertEqual(self.sample(700,1,"speed",4000),"switch 2")
-        for t in (710,720,730):
+        self.assertEqual(self.sample(710,2,"speed",6000),"keep 2")
+        for t in (720,730,740):
             self.assertEqual(self.sample(t,2,"speed",3000),"keep 2")
     def test_slow_trial_reverts_if_no_improvement(self):
         for t in (100,400,700): self.sample(t,1,"speed",4000)
