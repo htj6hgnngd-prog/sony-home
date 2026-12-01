@@ -24,6 +24,7 @@ class RuntimeFailover(unittest.TestCase):
                 ("/sbin/mtd_storage.sh", persist),
                 ("/usr/sbin/a1-failover", ROUTER / "failover/decision.sh"),
                 ("/etc_ro/a1-reality/domains", ROUTER / "integration/domains"),
+                ("/etc_ro/a1-reality/direct-domains", ROUTER / "integration/direct-domains"),
             ):
                 script = script.replace(old, str(new))
             service = w / "service"
