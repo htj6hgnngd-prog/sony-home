@@ -1,0 +1,94 @@
+name: Build CleanFrame TV RU (upstream 0.2.0)
+on:
+  push:
+    branches: [cleanframe-ru]
+    paths:
+      - 'cleanframe-ru/**'
+      - '.github/workflows/cleanframe-ru.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mdrzn/cleanframe-tv
+          ref: 3c5f82563588fb9be0a7f2c5134d05cc5c2b8635
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.1.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Baseline and regression red
+        run: |
+          cd upstream
+          npm run check
+          if node ../cleanframe-ru/test.mjs .; then
+            echo 'Regression test should reject the untouched upstream UI' >&2
+            exit 1
+          fi
+      - name: Apply minimal adaptation and verify
+        run: |
+          cd upstream
+          node ../cleanframe-ru/adapt.mjs .
+          node --check app/main.js
+          node --check app/device.js
+          node ../cleanframe-ru/test.mjs .
+          python3 scripts/check.py
+          python3 -m pip install --quiet fonttools brotli
+          python3 - <<'PY'
+          from fontTools.ttLib import TTFont
+          from pathlib import Path
+          required=set(map(ord,'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя'))
+          for f in [Path('app/assets/fonts/geist/Geist-Variable.ttf'),Path('app/assets/manrope.woff2')]:
+              cmap=TTFont(f).getBestCmap()
+              assert required <= set(cmap), f'{f}: missing Russian glyphs {required-set(cmap)}'
+          print('Both fonts cover Russian Cyrillic.')
+          PY
+      - name: Compile and validate APK
+        working-directory: upstream/android
+        run: |
+          ./gradlew testReleaseUnitTest assembleRelease --no-daemon
+          mkdir -p ../../dist
+          cp app/build/outputs/apk/release/app-release.apk ../../dist/CleanFrame-TV-RU-0.2.1.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose ../../dist/CleanFrame-TV-RU-0.2.1.apk
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging ../../dist/CleanFrame-TV-RU-0.2.1.apk | tee ../../dist/apk-info.txt
+          grep -F "package: name='io.github.mdrzn.cleanframetv.ru'" ../../dist/apk-info.txt
+          grep -F "sdkVersion:'26'" ../../dist/apk-info.txt
+          cd ../../dist
+          sha256sum CleanFrame-TV-RU-0.2.1.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanFrame-TV-RU-0.2.1
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CleanFrame-TV-RU-0.2.1
+          path: dist
+      - name: Publish verified installation candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=cleanframe-ru-v0.2.1
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "CleanFrame TV RU 0.2.1" --notes "Based on mdrzn/cleanframe-tv v0.2.0 (MIT). Separate application ID; Android 8+. Build and automated checks passed. Physical Sony TV testing and default Home assignment are still required. Original CleanFrame and all other apps remain installed."
