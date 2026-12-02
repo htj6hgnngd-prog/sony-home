@@ -91,18 +91,31 @@ invalidate_samples() {
 }
 
 sample() {
-	[ "$#" -eq 4 ] || return 2
+	[ "$#" -eq 4 ] || [ "$#" -eq 5 ] || return 2
 	read_active
 	generation
 	[ "$mode" = auto ] && [ "$1" = "$active" ] && [ "$2" = "$gen" ] || return 0
-	case "$4" in down|healthy|unknown) ;; *) return 2 ;; esac
+	rate=0
+	case "$4" in
+		down|healthy|unknown) [ "$#" -eq 4 ] || return 2 ;;
+		speed)
+			[ "$#" -eq 5 ] || return 2
+			case "$5" in
+				0) ;;
+				''|0*|*[!0-9]*) return 2 ;;
+			esac
+			[ "${#5}" -le 6 ] && [ "$5" -le 100000 ] || return 2
+			rate=$5
+			;;
+		*) return 2 ;;
+	esac
 	available=
 	for id in 1 2 3 4 5; do
 		slot_path "$id"
 		if [ -s "$slot_file" ]; then available="${available}${available:+ }$id"; fi
 	done
 	# Decision state and automatic choices are volatile; never write flash here.
-	answer=$(sh /usr/sbin/a1-failover "$runtime/decision" "$3" "$active" "$available" "$4" 0 8000) || return 1
+	answer=$(sh /usr/sbin/a1-failover "$runtime/decision" "$3" "$active" "$available" "$4" "$rate" 8000) || return 1
 	set -- $answer
 	[ "$#" -eq 2 ] || return 1
 	case "$1:$2" in
