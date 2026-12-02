@@ -13,6 +13,12 @@ mark=0x20000000
 table=196
 pref=10960
 
+# Experimental UDP is deliberately absent from normal images until netns,
+# provider and physical A1 resource tests pass.
+udp_enabled() {
+	[ -f /etc_ro/a1-reality/udp-experimental ]
+}
+
 client_command() {
 	{
 		IFS= read -r node
@@ -43,6 +49,7 @@ client_command() {
 		1) set -- "$@" --fragment-clienthello ;;
 		*) return 2 ;;
 	esac
+	if udp_enabled; then set -- "$@" -u "$port"; fi
 	printf '%s\n' "$uuid" > "$uuid_file"
 	unset uuid
 	exec "$client" "$@"
@@ -587,7 +594,19 @@ lan_policy_ready() {
 	iptables -t mangle -C A1_REALITY -p tcp -m connmark --mark "$mark/$mark" \
 		-j TPROXY --on-port "$port" --tproxy-mark "$mark/$mark" &&
 	iptables -t filter -C A1_REALITY -m set --match-set a1_reality4 dst -j DROP &&
-	ip6tables -t filter -C A1_REALITY -m set --match-set a1_reality6 dst -j DROP
+	ip6tables -t filter -C A1_REALITY -m set --match-set a1_reality6 dst -j DROP || return 1
+	if udp_enabled; then
+		iptables -t filter -C INPUT -p udp --dport "$port" -j DROP &&
+		ip6tables -t filter -C INPUT -p udp --dport "$port" -j DROP &&
+		iptables -t mangle -C A1_REALITY -p udp -m connmark --mark "$mark/$mark" \
+			-j TPROXY --on-port "$port" --tproxy-mark "$mark/$mark" || return 1
+		for excluded in 53 443 853; do
+			iptables -t mangle -C A1_REALITY -p udp --dport "$excluded" -j RETURN || return 1
+		done
+		for destination in $(telegram_ranges 4); do
+			iptables -t mangle -C A1_REALITY -p udp -d "$destination" -j CONNMARK --set-xmark "$mark/$mark" || return 1
+		done
+	fi
 }
 
 policy() {
@@ -611,6 +630,12 @@ policy() {
 	iptables -I INPUT 1 -p tcp --dport "$port" -j DROP
 	remove_rule ip6tables filter INPUT -p tcp --dport "$port" -j DROP
 	ip6tables -I INPUT 1 -p tcp --dport "$port" -j DROP
+	if udp_enabled; then
+		remove_rule iptables filter INPUT -p udp --dport "$port" -j DROP
+		iptables -I INPUT 1 -p udp --dport "$port" -j DROP
+		remove_rule ip6tables filter INPUT -p udp --dport "$port" -j DROP
+		ip6tables -I INPUT 1 -p udp --dport "$port" -j DROP
+	fi
 
 	# Replace the guard within a single table transaction. A live jump remains active.
 	iptables-restore --noflush <<RULES
@@ -676,6 +701,18 @@ RULES
 		-j CONNMARK --set-xmark "$mark/$mark"
 	iptables -t mangle -A A1_REALITY -p tcp -m connmark --mark "$mark/$mark" \
 		-j TPROXY --on-port "$port" --tproxy-mark "$mark/$mark"
+	if udp_enabled; then
+		# Keep DNS local and QUIC blocked for classified destinations; the
+		# first trial is restricted to IPv4 Telegram address ranges.
+		for excluded in 53 443 853; do
+			iptables -t mangle -A A1_REALITY -p udp --dport "$excluded" -j RETURN
+		done
+		for destination in $telegram4; do
+			iptables -t mangle -A A1_REALITY -p udp -d "$destination" -j CONNMARK --set-xmark "$mark/$mark"
+		done
+		iptables -t mangle -A A1_REALITY -p udp -m connmark --mark "$mark/$mark" \
+			-j TPROXY --on-port "$port" --tproxy-mark "$mark/$mark"
+	fi
 	remove_rule iptables mangle PREROUTING -i "$lan" -j A1_REALITY
 	iptables -t mangle -I PREROUTING 1 -i "$lan" -j A1_REALITY
 	sh /usr/sbin/a1-health prepare
