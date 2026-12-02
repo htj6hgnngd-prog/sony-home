@@ -677,6 +677,18 @@ snapshot() {
 	printf '%s %s %s\n' "$active" "$mode" "$gen"
 }
 
+# Elective speed testing is useful only in auto mode with alternatives.
+speed_due() {
+	read_active
+	[ "$mode" = auto ] || return 1
+	count=0
+	for id in 1 2 3 4 5; do
+		slot_path "$id"
+		if [ -s "$slot_file" ]; then count=$((count + 1)); fi
+	done
+	[ "$count" -ge 2 ]
+}
+
 watch() {
 	exec 8> "$runtime/worker.lock"
 	flock -n 8 || exit 0
@@ -687,12 +699,18 @@ watch() {
 	wait_seconds=0
 	failures=0
 	policy_ok=0
+	next_speed=0
+	speed_snapshot=
 	while :; do
 		if sub_due; then "$0" subscription-worker 8>&- </dev/null >/dev/null 2>&1 & fi
 		snapshot_line=$("$0" snapshot 8>&-) || { sleep 15; continue; }
 		IFS=' ' read -r active mode gen <<EOF
 $snapshot_line
 EOF
+		if [ "$snapshot_line" != "$speed_snapshot" ]; then
+			next_speed=0
+			speed_snapshot=$snapshot_line
+		fi
 		slot_path "$active"
 		current=off
 		if [ "$active" != 0 ] && [ -s "$slot_file" ]; then current=$(sha256sum "$slot_file"); fi
@@ -745,6 +763,18 @@ EOF
 			if [ "$mode" = auto ]; then "$0" sample "$active" "$gen" "$now" "$result" 8>&- || true; fi
 			next_line=$("$0" snapshot 8>&-) || next_line=$snapshot_line
 			if [ "$next_line" != "$snapshot_line" ]; then continue; fi
+			if [ "$mode" = auto ] && [ "$result" = healthy ] &&
+			   [ "$now" -ge "$next_speed" ] && "$0" speed-due 8>&-; then
+				next_speed=$((now + 120))
+				rate=$(sh /usr/sbin/a1-health speed 8>&-) || rate=unknown
+				now=$(cut -d. -f1 /proc/uptime)
+				case "$rate" in
+					''|*[!0-9]*) "$0" sample "$active" "$gen" "$now" unknown 8>&- || true ;;
+					*) "$0" sample "$active" "$gen" "$now" speed "$rate" 8>&- || true ;;
+				esac
+				next_line=$("$0" snapshot 8>&-) || next_line=$snapshot_line
+				if [ "$next_line" != "$snapshot_line" ]; then continue; fi
+			fi
 		fi
 		sleep 15
 	done
@@ -754,7 +784,7 @@ mkdir -p "$runtime"
 chmod 0700 "$runtime"
 case "${1:-}" in
 	prepare) prepare_sets ;;
-	request|status|diagnostics|policy|policy-ready|sample|snapshot|subscription-commit|subscription-result)
+	request|status|diagnostics|policy|policy-ready|sample|snapshot|speed-due|subscription-commit|subscription-result)
 		exec 9> "$runtime/control.lock"
 		flock -x 9
 		case "$1" in
@@ -765,6 +795,7 @@ case "${1:-}" in
 			policy-ready) lan_policy_ready ;;
 			sample) shift; sample "$@" ;;
 			snapshot) snapshot ;;
+			speed-due) speed_due ;;
 			subscription-commit) shift; subscription_commit "$@" ;;
 			subscription-result) shift; subscription_result "$@" ;;
 		esac
