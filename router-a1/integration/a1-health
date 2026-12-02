@@ -44,13 +44,13 @@ probe() {
 	shift
 	# HTTP status is intentionally not an error: a validated 403 still proves
 	# transport/TLS. No redirects, proxy env, insecure flags, or persistent body.
-	curl --disable --ipv4 --noproxy '*' --proto '=https' --cacert "$ca" \
+	/usr/bin/curl --disable --ipv4 --noproxy '*' --proto '=https' --cacert "$ca" \
 		--silent --head --output /dev/null --connect-timeout 4 --max-time 6 \
 		"$@" "$url" >/dev/null 2>&1
 }
 check() {
 	if ! ready >/dev/null 2>&1; then printf '%s\n' policy_error; return; fi
-	if ! command -v curl >/dev/null 2>&1 || [ ! -r "$ca" ]; then printf '%s\n' unknown; return; fi
+	if ! [ -x /usr/bin/curl ] || [ ! -r "$ca" ]; then printf '%s\n' unknown; return; fi
 	now=$(date +%s)
 	case "$now" in ''|*[!0-9]*) printf '%s\n' unknown; return ;; esac
 	if [ "$now" -lt 1735689600 ]; then printf '%s\n' unknown; return; fi
@@ -89,17 +89,17 @@ link_idle() {
 }
 # Elective throughput measurement; failures are unknown, never hard-down.
 speed() {
-	ready >/dev/null 2>&1 && [ -r "$ca" ] || { printf '%s\n' unknown; return; }
+	ready >/dev/null 2>&1 && [ -x /usr/bin/curl ] && [ -r "$ca" ] || { printf '%s\n' unknown; return; }
 	now=$(date +%s)
 	case "$now" in ''|*[!0-9]*) printf '%s\n' unknown; return ;; esac
 	[ "$now" -ge 1735689600 ] || { printf '%s\n' unknown; return; }
 	awk '/^MemAvailable:/ {a=$2; have=1} /^MemFree:/ {f=$2} /^Buffers:/ {b=$2} /^Cached:/ {c=$2} /^Shmem:/ {s=$2} END {exit (have?a:f+b+c-s)<4096}' /proc/meminfo || { printf '%s\n' unknown; return; }
 	LC_ALL=C awk 'NR==1 && $1 ~ /^[0-9]+([.][0-9]+)?$/ && $1<1 {ok=1} END {exit !ok}' /proc/loadavg || { printf '%s\n' unknown; return; }
 	# Prior to curl 8.4 max-filesize did not bound unknown-length transfers.
-	version=$(curl --disable --version 2>/dev/null) || { printf '%s\n' unknown; return; }
+	version=$(/usr/bin/curl --disable --version 2>/dev/null) || { printf '%s\n' unknown; return; }
 	printf '%s\n' "$version" | awk 'NR==1 && $1=="curl" {split($2,v,"."); if(v[1] ~ /^[0-9]+$/ && v[2] ~ /^[0-9]+$/ && (v[1]>8 || (v[1]==8 && v[2]>=4))) ok=1} END {exit !ok}' || { printf '%s\n' unknown; return; }
 	link_idle && ready >/dev/null 2>&1 || { printf '%s\n' unknown; return; }
-	metrics=$(LC_ALL=C curl --disable --ipv4 --noproxy '*' --proto '=https' --cacert "$ca" \
+	metrics=$(LC_ALL=C /usr/bin/curl --disable --ipv4 --noproxy '*' --proto '=https' --cacert "$ca" \
 		--interface "$source_ip" --silent --output /dev/null --connect-timeout 4 --max-time 6 \
 		--max-filesize 262145 --write-out '%{http_code} %{size_download} %{time_total} %{time_starttransfer}' \
 		'https://speed.cloudflare.com/__down?bytes=262144' 2>/dev/null) || { printf '%s\n' unknown; return; }
