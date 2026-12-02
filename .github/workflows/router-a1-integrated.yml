@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Native subscription parser dependencies
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
       - name: Gate expensive build on host regressions
         run: |
           sh -n router-a1/integration/a1-reality
@@ -31,6 +33,7 @@ jobs:
           python3 router-a1/failover/test_routing.py -v
           python3 router-a1/failover/test_health.py -v
           python3 router-a1/integration/profile-store.test.py
+          python3 router-a1/integration/subscription.test.py -v
           python3 router-a1/integration/web-save.test.py
           node router-a1/integration/reality-profile.test.js
           python3 router-a1/verify_trx.test.py

@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Native subscription parser dependencies
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
       - name: Validate POSIX syntax and exercise actual decision code
         run: |
           sh -n router-a1/failover/decision.sh
@@ -25,5 +27,6 @@ jobs:
       - name: Verify existing firmware profile storage and parser
         run: |
           python3 router-a1/integration/profile-store.test.py
+          python3 router-a1/integration/subscription.test.py -v
           node router-a1/integration/reality-profile.test.js
           sh -n router-a1/integration/a1-reality
