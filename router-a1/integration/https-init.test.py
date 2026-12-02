@@ -34,6 +34,7 @@ esac
             script = work / "a1-https-init"
             script.write_text(SOURCE.read_text().replace("/etc/storage/https", str(storage))
                               .replace("/var/run/a1-https-init.lock", str(work / "lock"))
+                              .replace("/var/run/a1-cert.XXXXXX", str(work / "a1-cert.XXXXXX"))
                               .replace("/sbin/mtd_storage.sh", str(save))
                               .replace("/sbin/restart_httpd", str(work / "restart")))
             script.chmod(0o700)
@@ -67,9 +68,32 @@ esac
             cert.write_bytes(custom)
             key.write_bytes(custom)
             (work / "ip").write_text("192.168.1.3\n")
-            self.assertNotEqual(run().returncode, 0)
-            self.assertEqual(cert.read_bytes(), custom)
+            self.assertEqual(run().returncode, 0)
+            self.assertNotEqual(cert.read_bytes(), custom)
             self.assertEqual(key.read_bytes(), custom)
+            self.assertIn("IP Address:192.168.1.3", subprocess.check_output(
+                ["openssl", "x509", "-in", cert, "-noout", "-text"], text=True))
+            subprocess.run(["openssl", "req", "-x509", "-new", "-key", key,
+                            "-sha256", "-days", "1", "-subj", "/CN=192.168.1.3",
+                            "-addext", "subjectAltName=IP:192.168.1.3",
+                            "-addext", "basicConstraints=CA:FALSE", "-out", cert],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertEqual(run().returncode, 0)
+            subprocess.run(["openssl", "x509", "-in", cert, "-noout", "-checkend", "604800"],
+                           check=True, stdout=subprocess.DEVNULL)
+            self.assertEqual(key.read_bytes(), custom)
+            key.write_text("invalid private key\n")
+            self.assertNotEqual(run().returncode, 0)
+            cert.unlink()
+            key.unlink()
+            (storage / "a1-cert.pem").unlink()
+            (work / "proto").write_text("0\n")
+            date = commands / "date"
+            date.write_text("#!/bin/sh\necho 0\n")
+            date.chmod(0o700)
+            self.assertEqual(run().returncode, 0)
+            self.assertFalse(cert.exists())
+            self.assertEqual((work / "proto").read_text(), "0\n")
 
 
 if __name__ == "__main__":
