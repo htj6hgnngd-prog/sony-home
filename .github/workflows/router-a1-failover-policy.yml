@@ -28,5 +28,6 @@ jobs:
         run: |
           python3 router-a1/integration/profile-store.test.py
           python3 router-a1/integration/subscription.test.py -v
+          python3 router-a1/integration/subscription-worker.test.py -v
           node router-a1/integration/reality-profile.test.js
           sh -n router-a1/integration/a1-reality

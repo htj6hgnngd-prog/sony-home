@@ -34,6 +34,7 @@ jobs:
           python3 router-a1/failover/test_health.py -v
           python3 router-a1/integration/profile-store.test.py
           python3 router-a1/integration/subscription.test.py -v
+          python3 router-a1/integration/subscription-worker.test.py -v
           python3 router-a1/integration/web-save.test.py
           node router-a1/integration/reality-profile.test.js
           python3 router-a1/verify_trx.test.py
