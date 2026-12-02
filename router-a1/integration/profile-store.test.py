@@ -89,7 +89,30 @@ def main():
         assert not (state / "profile.5").exists()
         call("request", "save 6\n" + fields, code=2)
         assert 'value="5"' in (directory / "web/A1_Reality.asp").read_text()
-    print("Profile storage, rollback, private status and domain validation passed")
+        # A multi-profile import is one transaction, not five independent saves.
+        one = fields.replace("server.example", "one.example")
+        two = fields.replace("server.example", "two.example")
+        three = fields.replace("server.example", "three.example")
+        batch = "batch 0\n3\n" + one + two + three
+        call("request", batch)
+        assert call("status").startswith("1 idle auto\n1\n2\n3\n")
+        assert (state / "profile.3").read_text() == three
+        call("request", "select 2\n")
+        call("request", "batch 0\n3\n" + three + one + two)
+        assert call("status").startswith("3 idle\n1\n2\n3\n")
+        call("request", "batch 0\n2\n" + one + one, code=2)
+        assert (state / "profile.3").read_text() == two
+        call("request", "batch 0\n2\n" + one + two.replace("443\n", "1\n"), code=2)
+        assert call("status").startswith("3 idle\n")
+        (work / "fail").touch()
+        call("request", "batch 0\n2\n" + one + three, code=1)
+        assert (state / "profile.3").read_text() == two
+        assert call("status").startswith("3 idle\n")
+        (work / "fail").unlink()
+        call("request", "batch 0\n2\n" + one + three)
+        assert call("status").startswith("1 idle auto\n1\n2\n")
+        assert not (state / "profile.3").exists()
+    print("Profile storage, rollback, private status, batch import and domain validation passed")
 
 
 if __name__ == "__main__":
