@@ -15,9 +15,11 @@ harness = r"""
 #define HTTP_METHOD_POST 1
 
 struct session { int ssl; };
-static int response;
+static int response, http_is_ssl, logged_in, logged_out;
+static void http_login(const int *ip) { (void)ip; ++logged_in; }
+static void http_logout(const int *ip) { (void)ip; ++logged_out; }
 static int is_safe_ipaddr(const int *ip, int lan) { return *ip && lan; }
-static int auth_check(const char *authorization) { return authorization != NULL; }
+static int auth_check(const char *authorization) { return authorization != NULL && http_is_ssl; }
 static void eat_post_data(FILE *f, int n) { (void)f; (void)n; }
 static void send_error(int code,const char *label,const char *header,const char *msg,FILE *f)
 { (void)label;(void)header;(void)msg;(void)f;response = code; }
@@ -41,9 +43,12 @@ static void verify(int verb, int header, const char *query, int session, int lan
     struct session conn = {tls};
     FILE *stream = tmpfile();
     if (!stream) abort();
-    response = 0;
+    response = http_is_ssl = logged_in = logged_out = 0;
     route("a1_reality_status.cgi", verb, header, query, session, lan, &conn, auth, length, stream);
     if (response != expected) abort();
+    if (expected == 401 && logged_out != 1) abort();
+    if (session == 2 && expected == 200 && logged_in != 1) abort();
+    if (expected == 403 && (logged_in || logged_out)) abort();
     if (response == 200) {
         char status[16];
         rewind(stream);
@@ -53,6 +58,7 @@ static void verify(int verb, int header, const char *query, int session, int lan
 }
 int main(void) {
     verify(1,1,NULL,3,1,1,"token",0,200);
+    verify(1,1,NULL,2,1,1,"token",0,200);
     verify(0,1,NULL,3,1,1,"token",0,403);
     verify(1,0,NULL,3,1,1,"token",0,403);
     verify(1,1,"x",3,1,1,"token",0,403);
@@ -70,4 +76,4 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(["cc", "-std=gnu99", "-Wall", "-Wextra", "-Werror", str(source), "-o", str(binary)], check=True)
     subprocess.run([binary], check=True)
 
-print("9 HTTPS endpoint guard cases passed")
+print("10 HTTPS endpoint guard cases passed")
