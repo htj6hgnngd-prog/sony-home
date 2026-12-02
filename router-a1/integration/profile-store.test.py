@@ -1,6 +1,7 @@
 """Exercise the actual bounded profile store with synthetic records on the host."""
 from pathlib import Path
 import subprocess
+import shutil
 import tempfile
 
 
@@ -16,9 +17,11 @@ def main():
         dns.write_text('#!/bin/sh\nexit 0\n')
         for fixture in (dummy_client, save, dns):
             fixture.chmod(0o700)
+        seed = work / "personal.batch"
         service = work / "a1-reality"
         script = (directory / "a1-reality").read_text()
         for original, substitute in (
+            ("/etc_ro/a1-reality/personal.batch", seed),
             ("/etc/storage/a1-reality", state), ("/var/run/a1-reality", runtime),
             ("/usr/sbin/lc-tunnel", dummy_client), ("/etc_ro/a1-reality/domains", domains),
             ("/etc_ro/a1-reality/direct-domains", directory / "direct-domains"),
@@ -118,6 +121,34 @@ def main():
         call("request", "batch 0\n2\n" + one + three)
         assert call("status").startswith("1 idle auto\n1\n2\n")
         assert not (state / "profile.3").exists()
+
+        # Personal defaults are optional, validated and applied only on empty storage.
+        shutil.rmtree(state)
+        call("seed")
+        assert not (state / "active").exists()
+        seed.write_text("1\n" + one.replace("443\n", "1\n"))
+        call("seed", code=2)
+        assert not (state / "active").exists()
+        seed.write_text("2\n" + one + two)
+        (work / "fail").touch()
+        call("seed", code=1)
+        assert not (state / "active").exists()
+        assert not (state / "profile.1").exists()
+        (work / "fail").unlink()
+        call("seed")
+        assert call("status").startswith("1 idle auto\n1\n2\n")
+        assert (state / "profile.1").stat().st_mode & 0o777 == 0o600
+        call("request", "select 0\n")
+        call("request", "delete 1\n")
+        call("request", "delete 2\n")
+        call("seed")
+        assert call("status").startswith("0 idle\n\n")
+        assert not (state / "profile.1").exists()
+        shutil.rmtree(state)
+        call("request", "save 1\n" + three)
+        call("seed")
+        assert (state / "profile.1").read_text() == three
+        assert not (state / "profile.2").exists()
     print("Profile storage, rollback, private status, batch import and domain validation passed")
 
 
