@@ -1,0 +1,28 @@
+name: A1 offline image packing tools
+on:
+  push:
+    branches: [rt-n11p-a1]
+    paths: ['.github/workflows/router-a1-repack-tools.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Install image utilities
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools
+      - name: Export host binaries
+        run: |
+          set -eu
+          mkdir tools
+          cp /usr/bin/mksquashfs /usr/bin/unsquashfs tools/
+          ldd tools/mksquashfs > tools/libraries.txt
+          ldd tools/unsquashfs >> tools/libraries.txt
+          (cd tools && sha256sum mksquashfs unsquashfs > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a1-offline-repack-tools
+          path: tools/
+          retention-days: 7
