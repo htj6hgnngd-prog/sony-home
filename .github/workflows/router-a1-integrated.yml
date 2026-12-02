@@ -27,6 +27,7 @@ jobs:
         run: |
           sh -n router-a1/integration/a1-reality
           sh -n router-a1/integration/a1-health
+          sh -n router-a1/integration/a1-https-init
           sh -n router-a1/failover/decision.sh
           python3 router-a1/failover/test_policy.py -v
           python3 router-a1/failover/test_runtime.py -v
@@ -37,6 +38,7 @@ jobs:
           /tmp/a1-migration-test
           python3 router-a1/integration/subscription.test.py -v
           python3 router-a1/integration/subscription-worker.test.py -v
+          python3 router-a1/integration/https-init.test.py -v
           python3 router-a1/integration/web-save.test.py
           node router-a1/integration/reality-profile.test.js
           python3 router-a1/verify_trx.test.py
@@ -94,6 +96,7 @@ jobs:
           set -eu
           node router-a1/integration/reality-profile.test.js
           python3 router-a1/integration/profile-store.test.py
+          python3 router-a1/integration/https-init.test.py -v
           cc -std=c99 -Wall -Werror router-a1/integration/migration.test.c -o /tmp/a1-migration-test
           /tmp/a1-migration-test
           python3 router-a1/failover/test_routing.py -v
@@ -162,7 +165,7 @@ jobs:
           test -n "$(find candidate -name '*.trx' -print -quit)"
           # Validate the header-declared rootfs boundary before unpacking.
           python3 router-a1/verify_trx.py --padavan-rootfs candidate-rootfs.squashfs candidate/*.trx
-          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality usr/sbin/a1-failover usr/sbin/a1-health usr/sbin/a1-subscription usr/bin/curl etc_ro/ca-certificates.crt etc_ro/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
+          unsquashfs -d packed-rootfs candidate-rootfs.squashfs usr/sbin/lc-tunnel usr/sbin/a1-reality usr/sbin/a1-failover usr/sbin/a1-health usr/sbin/a1-https-init usr/sbin/a1-subscription usr/bin/curl usr/bin/openssl etc_ro/ca-certificates.crt etc_ro/a1-reality www/A1_Reality.asp www/a1-reality-form.js www/a1-reality-profile.js
           cmp router-a1/integration/fingerprint.fpt packed-rootfs/etc_ro/a1-reality/firefox.fpt
           cmp router-a1/integration/domains packed-rootfs/etc_ro/a1-reality/domains
           cmp router-a1/integration/telegram-cidrs packed-rootfs/etc_ro/a1-reality/telegram-cidrs
@@ -173,6 +176,8 @@ jobs:
           cmp router-a1/integration/web/a1-reality-form.js packed-rootfs/www/a1-reality-form.js
           cmp router-a1/failover/decision.sh packed-rootfs/usr/sbin/a1-failover
           cmp router-a1/integration/a1-health packed-rootfs/usr/sbin/a1-health
+          cmp router-a1/integration/a1-https-init packed-rootfs/usr/sbin/a1-https-init
+          test -x packed-rootfs/usr/bin/openssl
           test -x packed-rootfs/usr/sbin/a1-subscription
           cmp padavan/trunk/romfs/usr/sbin/a1-subscription packed-rootfs/usr/sbin/a1-subscription
           readelf -h packed-rootfs/usr/sbin/a1-subscription | grep -i MIPS

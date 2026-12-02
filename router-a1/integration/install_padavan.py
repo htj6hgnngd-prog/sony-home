@@ -34,7 +34,7 @@ def main():
     overlay = root / ".a1-reality"
     overlay.mkdir()
     shutil.copyfile(args.client, overlay / "lc-tunnel")
-    for name in ("a1-reality", "a1-health", "domains", "fingerprint.fpt", "telegram-cidrs", "direct-domains"):
+    for name in ("a1-reality", "a1-health", "a1-https-init", "domains", "fingerprint.fpt", "telegram-cidrs", "direct-domains"):
         shutil.copyfile(integration / name, overlay / name)
 
     shutil.copyfile(integration.parent / "failover/decision.sh", overlay / "a1-failover")
@@ -69,6 +69,7 @@ def main():
         ("a1-reality", "usr/sbin/a1-reality", "0755"),
         ("a1-failover", "usr/sbin/a1-failover", "0755"),
         ("a1-health", "usr/sbin/a1-health", "0755"),
+        ("a1-https-init", "usr/sbin/a1-https-init", "0755"),
         ("fingerprint.fpt", "etc_ro/a1-reality/firefox.fpt", "0644"),
         ("domains", "etc_ro/a1-reality/domains", "0644"),
         ("telegram-cidrs", "etc_ro/a1-reality/telegram-cidrs", "0644"),
@@ -86,6 +87,11 @@ def main():
     rc = root / "user/rc"
     replace_once(rc / "rc.c", "static int\nnvram_restore_defaults(void)",
                  (integration / "migration.inc").read_text() + "\nstatic int\nnvram_restore_defaults(void)")
+    replace_once(rc / "services.c", "\tstart_httpd(0);",
+                 '\t(void)system("/usr/sbin/a1-https-init boot");\n\tstart_httpd(0);')
+    replace_once(rc / "watchdog.c", '\t\tnvram_set_int("ntp_ready", 1);',
+                 '\t\tnvram_set_int("ntp_ready", 1);\n'
+                 '\t\tsystem("/usr/sbin/a1-https-init refresh &");')
     replace_once(rc / "rc.c", "\tget_eeprom_params();\n\n\tnvram_convert_misc_values();",
                  "\tget_eeprom_params();\n\n\tif (!nvram_need_commit) nvram_need_commit = a1_v2_migrate();\n"
                  "\tnvram_convert_misc_values();")

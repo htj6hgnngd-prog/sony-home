@@ -1,0 +1,74 @@
+#!/bin/sh
+# Generate a router-local certificate only after the clock is sane. Preserve
+# imported/custom certificates and never put private keys in the firmware.
+set -eu
+umask 077
+dir=/etc/storage/https
+mode=${1:-boot}
+case "$mode" in boot|refresh) ;; *) exit 2 ;; esac
+mkdir -p "$dir"
+exec 8>/var/run/a1-https-init.lock
+flock -x 8
+
+ip=$(nvram get lan_ipaddr)
+case "$ip" in ''|*[!0-9.]*) exit 1 ;; esac
+printf '%s\n' "$ip" | awk -F. 'NF != 4 { exit 1 } { for (i=1;i<=4;i++) if ($i=="" || length($i)>3 || $i>255) exit 1 }' || exit 1
+escaped=$(printf '%s' "$ip" | sed 's/\./\\./g')
+cert_matches() {
+	[ -s "$dir/server.crt" ] && [ -s "$dir/server.key" ] &&
+		openssl x509 -in "$dir/server.crt" -noout -checkend 604800 >/dev/null 2>&1 &&
+		openssl x509 -in "$dir/server.crt" -noout -text 2>/dev/null |
+		grep -Eq "(^|[[:space:],])IP Address:${escaped}([,[:space:]]|$)"
+}
+managed=0
+if [ -L "$dir/server.crt" ] && [ -L "$dir/server.key" ] &&
+	[ "$(readlink "$dir/server.crt")" = a1-cert.pem ] &&
+	[ "$(readlink "$dir/server.key")" = a1-cert.pem ]; then managed=1; fi
+if [ "$managed" -eq 0 ] && { [ -e "$dir/server.crt" ] || [ -e "$dir/server.key" ] ||
+	[ -L "$dir/server.crt" ] || [ -L "$dir/server.key" ]; }; then
+	# An existing certificate belongs to the owner; never overwrite its key.
+	cert_matches || exit 1
+elif [ "$managed" -eq 0 ] || ! cert_matches; then
+	now=$(date +%s)
+	case "$now" in ''|*[!0-9]*) exit 1 ;; esac
+	# An unsynchronised 1970 clock would create a certificate already expired.
+	[ "$now" -ge 1735689600 ] || exit 0
+	command -v openssl >/dev/null 2>&1 || exit 1
+	work=$(mktemp -d "$dir/.a1-cert.XXXXXX")
+	trap 'rm -rf "$work"' EXIT HUP INT TERM
+	cat > "$work/req.cnf" <<EOF
+[req]
+distinguished_name=subject
+prompt=no
+x509_extensions=ext
+[subject]
+CN=$ip
+[ext]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=IP:$ip
+EOF
+	openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+		-config "$work/req.cnf" -extensions ext \
+		-keyout "$work/key" -out "$work/cert" >/dev/null 2>&1 || exit 1
+	cat "$work/key" "$work/cert" > "$work/a1-cert.pem"
+	chmod 600 "$work/a1-cert.pem"
+	if [ "$managed" -eq 0 ]; then
+		ln -s a1-cert.pem "$dir/server.crt"
+		ln -s a1-cert.pem "$dir/server.key"
+	fi
+	mv -f "$work/a1-cert.pem" "$dir/a1-cert.pem"
+	cert_matches || exit 1
+	/sbin/mtd_storage.sh save >/dev/null 2>&1 || exit 1
+	changed=1
+fi
+
+if [ "$(nvram get http_proto)" != 2 ]; then
+	nvram set http_proto=2
+	nvram commit
+	changed=1
+fi
+if [ "$mode" = refresh ] && [ "${changed:-0}" = 1 ]; then
+	/sbin/restart_httpd >/dev/null 2>&1 || exit 1
+fi
