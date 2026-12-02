@@ -62,5 +62,28 @@ class RuntimeFailover(unittest.TestCase):
             call("request", data="select 0\n")
             self.assertTrue(call("status").startswith("0 idle\n"))
 
+            # Real speed samples must reach the decision core, but never flash.
+            call("request", data="auto 1\n")
+            speed_gen = (runtime / "generation").read_text().strip()
+            call("sample", 1, speed_gen, 300, "speed", 0)
+            call("sample", 1, speed_gen, 310, "speed", "oops", code=2)
+            call("sample", 1, speed_gen, 320, "speed", 100001, code=2)
+            call("sample", 1, speed_gen, 330, "speed", "04000", code=2)
+            for t in (400, 700):
+                call("sample", 1, speed_gen, t, "speed", 4000)
+                self.assertTrue(call("status").startswith("1 idle auto\n"))
+            call("sample", 1, speed_gen, 1000, "speed", 4000)
+            self.assertTrue(call("status").startswith("2 idle auto\n"))
+            self.assertEqual((state / "active").read_text(), "1\n")
+            call("sample", 1, speed_gen, 1010, "speed", 100)
+            self.assertTrue(call("status").startswith("2 idle auto\n"))
+            call("sample", 2, speed_gen, 1020, "speed", 3000)
+            self.assertTrue(call("status").startswith("1 idle auto\n"))
+            call("request", data="select 5\n")
+            for t in (1100, 1400, 1700):
+                call("sample", 1, speed_gen, t, "speed", 100)
+            self.assertTrue(call("status").startswith("5 idle\n"))
+            self.assertEqual((state / "active").read_text(), "5\n")
+
 if __name__ == "__main__":
     unittest.main()
