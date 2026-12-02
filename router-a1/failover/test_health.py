@@ -25,6 +25,7 @@ class Health(unittest.TestCase):
         self.netdev.write_text("eth0: 1000 1 0 0 0 0 0 0 2000 1 0 0 0 0 0 0\n")
         self.script = self.w / "health"
         self.script.write_text((ROUTER / "integration/a1-health").read_text()
+            .replace("/usr/bin/curl", str(self.bin / "curl"))
             .replace("/etc_ro/ca-certificates.crt", str(self.ca))
             .replace("/proc/meminfo", str(self.mem))
             .replace("/proc/loadavg", str(self.load))
@@ -65,6 +66,17 @@ if [ -n "$NET_AFTER" ]; then printf "%s\n" "$NET_AFTER" > "$NETDEV"; fi
         result = subprocess.run(["sh", self.script, "check"], text=True,
             capture_output=True, timeout=10, env=dict(self.env, **kwargs), check=True)
         return result.stdout.strip()
+
+    def test_padavan_shell_without_command_builtin(self):
+        self.script.write_text(self.script.read_text().replace("set -eu\n", "set -eu\ncommand() { return 127; }\n", 1))
+        self.assertEqual(self.check(), "healthy")
+        self.assertEqual(self.speed(), "4194")
+
+    def test_missing_curl_is_unknown(self):
+        (self.bin / "curl").unlink()
+        self.assertEqual(self.check(), "unknown")
+        self.assertEqual(self.speed(), "unknown")
+        self.assertFalse(self.log.exists())
 
     def test_tunnel_health_uses_pinned_source_and_authenticated_tls(self):
         self.assertEqual(self.check(), "healthy")
