@@ -63,5 +63,17 @@ class TestPolicy(unittest.TestCase):
         for t in (100,400,700): self.sample(t,1,"speed",4000)
         self.assertEqual(self.sample(740,2,"speed",3000,slots="2 3 4 5"),"keep 2")
 
+    def test_zero_rate_is_not_a_slow_measurement(self):
+        for t in (100,400,700):
+            self.assertEqual(self.sample(t,1,"speed",0),"keep 1")
+    def test_expired_unknown_trial_cannot_revert_on_stale_baseline(self):
+        for t in (100,400,700): self.sample(t,1,"speed",4000)
+        self.assertEqual(self.sample(1000,2,"unknown"),"keep 2")
+        self.assertEqual(self.sample(1015,2,"speed",3000),"keep 2")
+    def test_hard_failure_overrides_speed_trial(self):
+        for t in (100,400,700): self.sample(t,1,"speed",4000)
+        self.assertEqual(self.sample(710,2,"down"),"keep 2")
+        self.assertEqual(self.sample(725,2,"down"),"switch 3")
+
 if __name__=="__main__":
     unittest.main()
