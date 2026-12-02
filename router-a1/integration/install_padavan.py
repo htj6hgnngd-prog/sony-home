@@ -84,6 +84,11 @@ def main():
     replace_once(root / "Makefile", hook, install + hook)
 
     rc = root / "user/rc"
+    replace_once(rc / "rc.c", "static int\nnvram_restore_defaults(void)",
+                 (integration / "migration.inc").read_text() + "\nstatic int\nnvram_restore_defaults(void)")
+    replace_once(rc / "rc.c", "\tget_eeprom_params();\n\n\tnvram_convert_misc_values();",
+                 "\tget_eeprom_params();\n\n\tif (!nvram_need_commit) nvram_need_commit = a1_v2_migrate();\n"
+                 "\tnvram_convert_misc_values();")
     replace_once(rc / "rc.c", "\tstart_dns_dhcpd(is_ap_mode);",
                  '\tif (!is_ap_mode) system("/usr/sbin/a1-reality prepare");\n'
                  "\tstart_dns_dhcpd(is_ap_mode);")

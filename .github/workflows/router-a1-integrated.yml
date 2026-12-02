@@ -33,6 +33,8 @@ jobs:
           python3 router-a1/failover/test_routing.py -v
           python3 router-a1/failover/test_health.py -v
           python3 router-a1/integration/profile-store.test.py
+          cc -std=c99 -Wall -Werror router-a1/integration/migration.test.c -o /tmp/a1-migration-test
+          /tmp/a1-migration-test
           python3 router-a1/integration/subscription.test.py -v
           python3 router-a1/integration/subscription-worker.test.py -v
           python3 router-a1/integration/web-save.test.py
@@ -92,6 +94,8 @@ jobs:
           set -eu
           node router-a1/integration/reality-profile.test.js
           python3 router-a1/integration/profile-store.test.py
+          cc -std=c99 -Wall -Werror router-a1/integration/migration.test.c -o /tmp/a1-migration-test
+          /tmp/a1-migration-test
           python3 router-a1/failover/test_routing.py -v
           python3 router-a1/failover/test_runtime.py -v
           python3 router-a1/failover/test_health.py -v
