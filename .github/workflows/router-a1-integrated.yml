@@ -1,7 +1,7 @@
 name: RT-N11P A1 Padavan REALITY build and packed-image validation
 on:
   push:
-    branches: [rt-n11p-a1]
+    branches: [rt-n11p-a1, rt-n11p-a1-v3]
     paths:
       - '.github/workflows/router-a1-integrated.yml'
       - '.github/workflows/router-a1-vless-build.yml'
@@ -50,7 +50,7 @@ jobs:
     uses: ./.github/workflows/router-a1-vless-build.yml
   build:
     needs: client
-    if: github.ref == 'refs/heads/rt-n11p-a1'
+    if: github.ref == 'refs/heads/rt-n11p-a1' || github.ref == 'refs/heads/rt-n11p-a1-v3'
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     steps:
