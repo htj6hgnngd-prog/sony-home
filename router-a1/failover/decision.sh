@@ -67,7 +67,13 @@ else
         slow=0
         if [ "$down" -ge 2 ]; then
             ban "$active"
-            candidate=$(pick)
+            # During an elective speed trial, prefer the recent working
+            # profile over another untested server when the trial fails.
+            if [ "$trial" -ne 0 ] && is_available "$trial" && [ "$(cooldown "$trial")" -le "$now" ]; then
+                candidate=$trial
+            else
+                candidate=$(pick)
+            fi
             if [ "$candidate" -ne 0 ]; then
                 trial=0 baseline=0
                 switch_to "$candidate"

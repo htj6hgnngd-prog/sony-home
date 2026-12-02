@@ -70,10 +70,17 @@ class TestPolicy(unittest.TestCase):
         for t in (100,400,700): self.sample(t,1,"speed",4000)
         self.assertEqual(self.sample(1000,2,"unknown"),"keep 2")
         self.assertEqual(self.sample(1015,2,"speed",3000),"keep 2")
-    def test_hard_failure_overrides_speed_trial(self):
+    def test_failed_speed_trial_restores_last_working_slot(self):
         for t in (100,400,700): self.sample(t,1,"speed",4000)
         self.assertEqual(self.sample(710,2,"down"),"keep 2")
-        self.assertEqual(self.sample(725,2,"down"),"switch 3")
+        self.assertEqual(self.sample(725,2,"down"),"switch 1")
+        self.sample(740,1,"down")
+        self.assertEqual(self.sample(755,1,"down"),"switch 3")
+
+    def test_failed_speed_trial_falls_back_when_origin_is_removed(self):
+        for t in (100,400,700): self.sample(t,1,"speed",4000)
+        self.assertEqual(self.sample(710,2,"down",slots="2 3"),"keep 2")
+        self.assertEqual(self.sample(725,2,"down",slots="2 3"),"switch 3")
 
 if __name__=="__main__":
     unittest.main()
