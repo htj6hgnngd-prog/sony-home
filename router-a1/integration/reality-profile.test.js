@@ -122,3 +122,24 @@ assert.throws(() => parseSubscription(Array(33).fill(tests[0][0]).join('\n')));
 assert.throws(() => parseSubscription('hysteria2://example.test'));
 assert.throws(() => parseSubscription('a'.repeat(65537)));
 console.log('5 subscription checks passed');
+
+ // SiPi TCP JSON compatibility: normalize only explicitly supported legacy options.
+const sipi = JSON.parse(JSON.stringify(sample));
+const ss = sipi.outbounds[0].streamSettings;
+ss.realitySettings.fingerprint = 'qq';
+ss.realitySettings.spiderX = '/';
+ss.finalmask = {tcp:[{type:'fragment',settings:{interval:'10-20',length:'10-20',packets:'tlshello'}}]};
+assert.equal(parseInput(JSON.stringify(sipi)).fragment,true);
+assert.equal(parseInput(JSON.stringify(sipi)).node,'example.net');
+ss.finalmask.tcp[0].settings.interval='50-60';
+assert.throws(()=>parseInput(JSON.stringify(sipi)));
+ss.finalmask.tcp[0].settings.interval='10-20';
+ss.realitySettings.fingerprint='unsupported';
+assert.throws(()=>parseInput(JSON.stringify(sipi)));
+ss.realitySettings.fingerprint='qq';
+ss.realitySettings.spiderX='/other';
+assert.throws(()=>parseInput(JSON.stringify(sipi)));
+ss.realitySettings.spiderX='/';
+ss.network='xhttp';
+assert.throws(()=>parseInput(JSON.stringify(sipi)));
+console.log('6 SiPi compatibility checks passed');
