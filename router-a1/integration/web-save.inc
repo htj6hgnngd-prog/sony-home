@@ -17,11 +17,18 @@
 			send_error(403, "Forbidden", NULL, "Use HTTPS from LAN.", conn_fp);
 			return;
 		}
+		/* Match the native Padavan HTTPS login/session path. */
+#if defined (SUPPORT_HTTPS)
+		http_is_ssl = item->ssl;
+#endif
 		if (!auth_check(authorization)) {
+			http_logout(&conn_ip);
 			eat_post_data(conn_fp, clen);
 			send_authenticate(conn_fp);
 			return;
 		}
+		if (login_state == 2)
+			http_login(&conn_ip);
 		if (strcmp(file, "a1_reality_status.cgi") == 0) {
 			if (clen != 0) {
 				send_error(400, "Bad Request", NULL, "Unexpected body.", conn_fp);
