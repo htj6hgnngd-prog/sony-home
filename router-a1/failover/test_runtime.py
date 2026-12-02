@@ -85,5 +85,15 @@ class RuntimeFailover(unittest.TestCase):
             self.assertTrue(call("status").startswith("5 idle\n"))
             self.assertEqual((state / "active").read_text(), "5\n")
 
+            # Elective speed checks need auto mode and at least two profiles.
+            call("speed-due", code=1)
+            call("request", data="auto 5\n")
+            call("speed-due")
+            (state / "profile.1").unlink()
+            (state / "profile.2").unlink()
+            call("speed-due", code=1)
+            call("request", data="select 0\n")
+            call("speed-due", code=1)
+
 if __name__ == "__main__":
     unittest.main()
