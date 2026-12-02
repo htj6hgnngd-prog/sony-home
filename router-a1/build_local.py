@@ -32,8 +32,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace", type=Path, help="empty build directory")
     parser.add_argument("--preflight", action="store_true", help="check the host and recipe without downloads")
+    parser.add_argument("--personal-batch", type=Path, help="private profile batch outside the repository")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
+    personal = args.personal_batch.resolve(strict=True) if args.personal_batch else None
+    if personal is not None:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            parser.error("personal images must be built outside GitHub Actions")
+        if not personal.is_file() or personal.is_relative_to(root):
+            parser.error("personal batch must be a file outside the repository")
+        if personal.stat().st_mode & 0o077:
+            parser.error("personal batch must not be readable by group or others")
+        os.umask(0o077)
     requirements = ("bash", "git", "make", "gcc", "autoconf", "automake", "bison", "flex", "gperf",
                     "cmake", "gawk", "fakeroot", "cpio", "help2man", "makeinfo", "node", "go", "zstd", "curl",
                     "qemu-mipsel", "readelf", "unsquashfs", "sudo")
@@ -45,7 +55,11 @@ def main():
     if args.preflight:
         return
     workspace = args.workspace.resolve()
+    if personal is not None and workspace.is_relative_to(root):
+        parser.error("private workspace must be outside the repository")
     workspace.mkdir(parents=True, exist_ok=True)
+    if personal is not None and workspace.stat().st_mode & 0o077:
+        parser.error("private workspace must have mode 0700")
     if any(workspace.iterdir()):
         parser.exit(2, "Use a separate empty build directory\n")
     workflows = root / ".github/workflows"
@@ -63,6 +77,9 @@ def main():
         subprocess.run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=location, check=True)
     with tempfile.NamedTemporaryFile() as variables:
         env = os.environ | {"GITHUB_ENV": variables.name}
+        env.pop("A1_PERSONAL_BATCH", None)
+        if personal is not None:
+            env["A1_PERSONAL_BATCH"] = str(personal)
         run_steps(workflows / "router-a1-vless-build.yml", "client", (
             "Test and adapt random source for Linux 3.4", "Download pinned MIPS toolchain",
             "Fetch pinned REALITY dependencies", "Cross-compile static REALITY client",
@@ -72,6 +89,8 @@ def main():
             "Dependencies", "Build upstream toolchain", "Configure exact A1 profile",
             "Apply exact A1 integration", "Compile", "Validate candidate",
         ), workspace, env)
+    if personal is not None:
+        print("Private image and workspace contain VPN credentials: do not publish or share them.")
     print("Validated files are local. Device installation and recovery still require hardware approval.")
 
 
