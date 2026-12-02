@@ -93,7 +93,7 @@ def main():
                  '\t\tnvram_set_int("ntp_ready", 1);\n'
                  '\t\tsystem("/usr/sbin/a1-https-init refresh &");')
     replace_once(rc / "rc.c", "\tget_eeprom_params();\n\n\tnvram_convert_misc_values();",
-                 "\tget_eeprom_params();\n\n\tif (!nvram_need_commit) nvram_need_commit = a1_v2_migrate();\n"
+                 "\tget_eeprom_params();\n\n\tnvram_need_commit |= a1_v2_migrate();\n"
                  "\tnvram_convert_misc_values();")
     replace_once(rc / "rc.c", "\tstart_dns_dhcpd(is_ap_mode);",
                  '\tif (!is_ap_mode) system("/usr/sbin/a1-reality prepare");\n'
