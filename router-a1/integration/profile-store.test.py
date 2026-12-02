@@ -36,6 +36,12 @@ def main():
         fields = "server.example\n443\nsni.example\nAAAA\n\nnone\n1\n11111111-2222-4333-8444-555555555555\n"
         assert call("status").splitlines()[0] == "0 idle"
         call("request", "save 1\n" + fields)
+        (state / "subscription").write_text("https://secret.example/private-subscription\n")
+        diagnostic = call("diagnostics")
+        assert "A1 VPN diagnostics" in diagnostic
+        assert "11111111-2222" not in diagnostic
+        assert "secret.example" not in diagnostic
+        (state / "subscription").unlink()
         call("request", "save 2\n" + fields.replace("server.example", "other.example"))
         assert set(call("status").splitlines()[1:3]) == {"1", "2"}
         assert (state / "profile.1").stat().st_mode & 0o777 == 0o600

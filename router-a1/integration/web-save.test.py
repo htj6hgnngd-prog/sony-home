@@ -57,6 +57,17 @@ static void verify(int verb, int header, const char *query, int session, int lan
     fclose(stream);
 }
 int main(void) {
+    struct session conn = {1};
+    FILE *diagnostic_stream = tmpfile();
+    if (!diagnostic_stream) abort();
+    response = 0;
+    route("a1_reality_diagnostics.cgi",1,1,NULL,3,1,&conn,"token",0,diagnostic_stream);
+    if (response != 200) abort();
+    conn.ssl = 0;
+    response = 0;
+    route("a1_reality_diagnostics.cgi",1,1,NULL,3,1,&conn,"token",0,diagnostic_stream);
+    if (response != 403) abort();
+    fclose(diagnostic_stream);
     verify(1,1,NULL,3,1,1,"token",0,200);
     verify(1,1,NULL,2,1,1,"token",0,200);
     verify(0,1,NULL,3,1,1,"token",0,403);

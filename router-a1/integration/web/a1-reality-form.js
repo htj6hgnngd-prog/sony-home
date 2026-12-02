@@ -8,6 +8,22 @@ const slots = document.getElementById('reality-slot');
 const domains = document.getElementById('reality-domains');
 const directDomains = document.getElementById('reality-direct-domains');
 const buttons = [...form.querySelectorAll('button')];
+document.getElementById('reality-diagnostics').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const report = await request('diagnostics', '');
+    const url = URL.createObjectURL(new Blob([report + '\n'], {type: 'text/plain;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'a1-diagnostics.txt';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch { result.textContent = 'Не удалось получить диагностику. Войдите в панель через локальный HTTPS.'; }
+  finally { button.disabled = false; }
+});
 function profileRecord(p) {
   return [p.node, p.port, p.sni, p.public_key, p.short_id, p.flow, p.fragment ? '1' : '0', p.uuid].join('\n') + '\n';
 }

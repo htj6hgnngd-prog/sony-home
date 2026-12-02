@@ -462,6 +462,43 @@ status() {
 	printf '\n%s\n' "$subtoken"
 }
 
+diagnostics() {
+	# Deliberately omit profile contents, URL, DNS answers, IPs, logs and keys.
+	read_active
+	printf '%s\n' 'A1 VPN diagnostics v2'
+	date -u '+UTC: %Y-%m-%dT%H:%M:%SZ'
+	printf 'Kernel: '; uname -r
+	printf 'Uptime seconds: '; cut -d. -f1 /proc/uptime
+	printf 'Load average: '; awk '{print $1, $2, $3}' /proc/loadavg
+	awk '/^(MemTotal|MemFree|MemAvailable|Buffers|Cached):/ {print}' /proc/meminfo
+	if ip -4 route show default | grep -q '^default '; then
+		printf '%s\n' 'IPv4 default route: present'
+	else
+		printf '%s\n' 'IPv4 default route: absent'
+	fi
+	if lan_policy_ready >/dev/null 2>&1; then
+		printf '%s\n' 'LAN VPN policy: ready'
+	else
+		printf '%s\n' 'LAN VPN policy: unavailable'
+	fi
+	printf 'VPN mode: %s\n' "$mode"
+	token=idle
+	if [ -s "$runtime/status" ]; then IFS= read -r token < "$runtime/status" || token=idle; fi
+	case "$token" in idle|running|retry|policy_error|connected|degraded|unknown) ;; *) token=unknown ;; esac
+	printf 'VPN status: %s\n' "$token"
+	count=0
+	for id in 1 2 3 4 5; do slot_path "$id"; [ ! -s "$slot_file" ] || count=$((count+1)); done
+	printf 'Saved profiles: %s\n' "$count"
+	for name in a1_reality4 a1_reality6 a1_direct4 a1_direct6; do
+		entries=$(ipset list "$name" 2>/dev/null | awk '/^Number of entries:/ {print $4}')
+		case "$entries" in ''|*[!0-9]*) entries=unavailable ;; esac
+		printf 'ipset %s entries: %s\n' "$name" "$entries"
+	done
+	if [ -r /etc/storage/https/server.crt ]; then
+		openssl x509 -in /etc/storage/https/server.crt -noout -enddate 2>/dev/null || true
+	fi
+}
+
 remove_rule() {
 	local tool="$1" table_name="$2" chain="$3"
 	shift 3
@@ -704,12 +741,13 @@ mkdir -p "$runtime"
 chmod 0700 "$runtime"
 case "${1:-}" in
 	prepare) prepare_sets ;;
-	request|status|policy|policy-ready|sample|snapshot|subscription-commit|subscription-result)
+	request|status|diagnostics|policy|policy-ready|sample|snapshot|subscription-commit|subscription-result)
 		exec 9> "$runtime/control.lock"
 		flock -x 9
 		case "$1" in
 			request) request ;;
 			status) status ;;
+			diagnostics) diagnostics ;;
 			policy) policy ;;
 			policy-ready) lan_policy_ready ;;
 			sample) shift; sample "$@" ;;

@@ -1,6 +1,7 @@
 	/* This endpoint has no GET action or CORS response. Browsers cannot send
 	 * the custom header cross-site without a successful preflight. */
-	if (strcmp(file, "a1_reality_save.cgi") == 0 || strcmp(file, "a1_reality_status.cgi") == 0) {
+	if (strcmp(file, "a1_reality_save.cgi") == 0 || strcmp(file, "a1_reality_status.cgi") == 0 ||
+	    strcmp(file, "a1_reality_diagnostics.cgi") == 0) {
 		int status;
 		size_t bytes;
 		char profile[5500];
@@ -29,12 +30,13 @@
 		}
 		if (login_state == 2)
 			http_login(&conn_ip);
-		if (strcmp(file, "a1_reality_status.cgi") == 0) {
+		if (strcmp(file, "a1_reality_status.cgi") == 0 || strcmp(file, "a1_reality_diagnostics.cgi") == 0) {
 			if (clen != 0) {
 				send_error(400, "Bad Request", NULL, "Unexpected body.", conn_fp);
 				return;
 			}
-			pipe = popen("/usr/sbin/a1-reality status", "r");
+			pipe = popen(strcmp(file, "a1_reality_status.cgi") == 0 ?
+			             "/usr/sbin/a1-reality status" : "/usr/sbin/a1-reality diagnostics", "r");
 			if (!pipe) {
 				send_error(500, "Internal Server Error", NULL, "Status unavailable.", conn_fp);
 				return;

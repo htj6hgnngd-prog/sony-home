@@ -41,6 +41,7 @@
 </form>
 <p id="reality-state" role="status"></p>
 <p id="reality-result" role="status"></p>
+<button type="button" class="btn" id="reality-diagnostics">Скачать обезличенную диагностику</button>
 <p><a href="/vpncli.asp">Настройки VPN Padavan</a></p>
 </main>
 <script src="/a1-reality-profile.js"></script>
