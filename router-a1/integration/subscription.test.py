@@ -42,8 +42,13 @@ class Subscription(unittest.TestCase):
 
     def test_duplicate_and_unsupported(self):
         one = self.link("one.example")
-        result = self.call("parse", one + "\n" + one + "\n" + one.replace("fp=firefox","fp=chrome"))
+        result = self.call("parse", one + "\n" + one)
         self.assertTrue(result.startswith("batch 0\n1\n"))
+        self.call("parse", one + "\n" + one.replace("fp=firefox","fp=chrome"), False)
+        self.call("parse", one + "\n" + "vless://invalid", False)
+        self.call("parse", "\n".join(self.link(f"s{i}.example") for i in range(6)), False)
+        self.call("parse", "\n".join(self.link(f"s{i}.example") for i in range(5)) + "\n" +
+                  self.link("s1.example").replace("type=raw", "type=ws"), False)
         self.call("parse", one.replace("type=raw","type=ws"), False)
         self.call("parse", one.replace("sid=0123","sid=1"), False)
         self.call("parse", one.replace("flow=","flow=%0a"), False)

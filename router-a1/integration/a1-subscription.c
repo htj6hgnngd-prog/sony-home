@@ -239,12 +239,14 @@ static int parse_list(char *input)
     size_t count=0, lines=0, i;
     char *line, *save=NULL, *s=trim(input);
     if (!strstr(s,"://") && !decode_b64(s)) return 2;
-    for (line=strtok_r(s,"\n",&save); line && lines<MAX_LINES && count<MAX_SLOTS;
+    for (line=strtok_r(s,"\n",&save); line;
          line=strtok_r(NULL,"\n",&save)) {
-        ++lines;
-        if (!parse_link(trim(line), &temp)) continue;
+        if (++lines>MAX_LINES || !parse_link(trim(line), &temp)) return 2;
         for (i=0; i<count && strcmp(records[i].text,temp.text); ++i) {}
-        if (i==count) records[count++]=temp;
+        if (i==count) {
+            if (count==MAX_SLOTS) return 2;
+            records[count++]=temp;
+        }
     }
     if (!count) return 2;
     if (printf("batch 0\n%u\n",(unsigned)count)<0) return 1;
