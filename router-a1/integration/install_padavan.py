@@ -2,6 +2,7 @@
 """Wire the A1-only REALITY overlay into the exact Padavan revision."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,6 +21,18 @@ def main():
     parser.add_argument("client", type=Path)
     args = parser.parse_args()
     root = args.trunk.resolve()
+    personal = os.environ.get("A1_PERSONAL_BATCH")
+    if personal:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            raise ValueError("private profiles must not be packaged in GitHub Actions")
+        with Path(personal).open("rb") as source:
+            seed = source.read(5501)
+        lines = seed.split(b"\n")
+        if (len(seed) > 5500 or not seed.endswith(b"\n") or b"\x00" in seed or b"\r" in seed or
+                lines[0] not in (b"1", b"2", b"3", b"4", b"5") or
+                len(lines) != 2 + 8 * int(lines[0])):
+            raise ValueError("invalid private profile batch structure")
+
     integration = Path(__file__).resolve().parent
     if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != \
             "83cf647cfe375b3b8bf5395dbeb871e2dc1b245a":
@@ -33,6 +46,11 @@ def main():
 
     overlay = root / ".a1-reality"
     overlay.mkdir()
+    if personal:
+        destination = overlay / "personal.batch"
+        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as target:
+            target.write(seed)
     shutil.copyfile(args.client, overlay / "lc-tunnel")
     for name in ("a1-reality", "a1-health", "a1-https-init", "domains", "fingerprint.fpt", "telegram-cidrs", "direct-domains"):
         shutil.copyfile(integration / name, overlay / name)
@@ -75,6 +93,8 @@ def main():
         ("telegram-cidrs", "etc_ro/a1-reality/telegram-cidrs", "0644"),
         ("direct-domains", "etc_ro/a1-reality/direct-domains", "0644"),
     )
+    if personal:
+        files += (("personal.batch", "etc_ro/a1-reality/personal.batch", "0600"),)
     install = "".join(f"\tinstall -D -m {mode} $(ROOTDIR)/.a1-reality/{src} $(ROMFSDIR)/{dst}\n"
                       for src, dst, mode in files)
     install += "\t$(CC) -Os -s -I$(STAGEDIR)/include $(ROOTDIR)/.a1-reality/a1-subscription.c " \
