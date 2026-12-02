@@ -305,7 +305,17 @@ apply_batch() {
 		fi
 	fi
 	batch_mode=$mode
-	if [ "$selected" = 0 ]; then selected=1; batch_mode=auto; fi
+	if [ "$selected" = 0 ]; then
+		# A refresh of a bound subscription updates only the saved list when VPN is off.
+		# A new subscription or an explicit replace-and-connect still starts VPN.
+		if [ "$active" = 0 ] && [ -n "${subscription_url_file:-}" ] &&
+		   [ -s "$state/subscription" ] && cmp -s "$subscription_url_file" "$state/subscription"; then
+			batch_mode=manual
+		else
+			selected=1
+			batch_mode=auto
+		fi
+	fi
 	for id in 1 2 3 4 5; do
 		if [ -f "$workspace/batch.$id" ]; then
 			cp "$workspace/batch.$id" "$state/.profile.$id" || return 1

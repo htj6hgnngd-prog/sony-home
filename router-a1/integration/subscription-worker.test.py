@@ -70,6 +70,13 @@ esac
             call("subscription-worker")
             self.assertEqual((state / "profile.1").read_text(), b)
             self.assertEqual((state / "subscription").read_text().strip(), "https://other.example/?token=synthetic")
+            # Returning updated slots must not undo an explicit VPN shutdown.
+            call("request", data="select 0\n")
+            (w / "batch").write_text("batch 0\n2\n" + c + a)
+            call("request", data="subscription-refresh 0\n")
+            call("subscription-worker")
+            self.assertEqual((state / "profile.1").read_text(), c)
+            self.assertEqual(call("status").splitlines()[:3], ["0 idle", "1", "2"])
             call("request", data="subscription-clear 0\n")
             self.assertFalse((state / "subscription").exists())
             self.assertTrue((state / "profile.1").exists())
