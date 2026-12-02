@@ -80,18 +80,24 @@ function parseRealitySubscription(input) {
   if (typeof input !== 'string' || input.length > 65536) throw new Error('Unsupported subscription');
   let content = input.trim();
   if (/^[A-Za-z0-9+/_=-]+$/.test(content)) {
-    content = atob(content.replace(/-/g, '+').replace(/_/g, '/'));
-    content = new TextDecoder().decode(Uint8Array.from(content, c => c.charCodeAt(0)));
-  }
-  const profiles = [];
-  for (const line of content.split(/\r?\n/, 257).slice(0, 256)) {
-    const link = line.trim();
-    if (!link || link.length > 4096) continue;
     try {
-      const profile = parseRealityLink(link);
-      profiles.push({link, label: profile.node + ':' + profile.port});
-      if (profiles.length === 32) break;
-    } catch { /* Skip incompatible entries in mixed subscriptions. */ }
+      const binary = atob(content.replace(/-/g, '+').replace(/_/g, '/'));
+      content = new TextDecoder('utf-8', {fatal: true}).decode(Uint8Array.from(binary, c => c.charCodeAt(0)));
+    } catch { throw new Error('Invalid Base64 subscription'); }
+  }
+  if (content.length > 65536) throw new Error('Subscription is too large');
+  const lines = content.split(/\r?\n/);
+  if (lines.length > 256) throw new Error('Subscription has too many lines');
+  const profiles = [];
+  for (const [index, line] of lines.entries()) {
+    const link = line.trim();
+    if (!link) continue;
+    if (link.length > 4096) throw new Error('Unsupported subscription line ' + (index + 1));
+    let profile;
+    try { profile = parseRealityLink(link); }
+    catch { throw new Error('Unsupported subscription line ' + (index + 1)); }
+    if (profiles.length === 32) throw new Error('Subscription has too many profiles');
+    profiles.push({link, label: profile.node + ':' + profile.port});
   }
   if (!profiles.length) throw new Error('No compatible VLESS profiles');
   return profiles;

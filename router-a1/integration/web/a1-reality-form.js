@@ -58,6 +58,16 @@ const subscription = document.getElementById('reality-subscription');
 const subscriptionChoices = document.getElementById('reality-subscription-choice');
 const subscriptionLoad = document.getElementById('reality-load-subscription');
 let subscriptionProfiles = [];
+function importError(error) {
+  const line = /^Unsupported subscription line (\d+)$/.exec(error.message);
+  if (line) return 'Строка ' + line[1] + ': формат сервера или его параметры не поддерживаются. Профили не изменены.';
+  if (error.message === 'Subscription has too many lines' ||
+      error.message === 'Subscription has too many profiles' ||
+      error.message === 'Subscription is too large' ||
+      error.message === 'Unsupported subscription')
+    return 'Список слишком велик: до 256 строк и 32 профилей, не более 64 КиБ. Профили не изменены.';
+  return 'Некорректная HTTPS-подписка или список не содержит совместимых профилей.';
+}
 
 subscriptionLoad.addEventListener('click', async () => {
   subscriptionLoad.disabled = true;
@@ -83,8 +93,8 @@ subscriptionLoad.addEventListener('click', async () => {
     input.value = subscriptionProfiles[0].link;
     subscription.value = '';
     result.textContent = 'Выберите сервер и сохраните его в один из пяти профилей.';
-  } catch {
-    result.textContent = 'Некорректная HTTPS-подписка или список не содержит совместимых профилей.';
+  } catch (error) {
+    result.textContent = importError(error);
   } finally {
     subscriptionLoad.disabled = false;
   }
@@ -142,7 +152,7 @@ form.addEventListener('submit', async (event) => {
     await refresh(action === 'domains' || action === 'direct-domains');
   } catch (error) {
     result.textContent = error.message === 'Войдите в панель Padavan из локальной сети по HTTPS.'
-      ? error.message : 'Операция не выполнена. Проверьте формат и соединение с роутером.';
+      ? error.message : importError(error);
   } finally {
     for (const button of buttons) button.disabled = false;
   }
