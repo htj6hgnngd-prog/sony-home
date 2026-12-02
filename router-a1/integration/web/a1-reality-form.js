@@ -35,8 +35,10 @@ async function refresh(includeDomains = false) {
     option.textContent = 'Профиль ' + option.value +
       (option.value === active ? ' · выбран' : saved.has(option.value) ? ' · сохранён' : ' · пуст');
   }
+  const [vpnList, directList, subscriptionToken] = lines.slice(1).join('\n').split('\n\n');
+  const subscriptionLabels = {none:'Подписка не привязана.', saved:'Подписка сохранена, ожидается обновление.', pending:'Обновление поставлено в очередь.', updating:'Роутер загружает подписку.', ok:'Подписка обновлена.', fetch_error:'Не удалось загрузить подписку (HTTPS, DNS или сеть). Прежние профили сохранены.', parse_error:'В подписке нет поддерживаемых профилей. Прежние профили сохранены.', save_error:'Не удалось применить подписку. Прежние профили сохранены.'};
+  document.getElementById('reality-subscription-status').textContent = subscriptionLabels[subscriptionToken] ?? '';
   if (includeDomains) {
-    const [vpnList, directList] = lines.slice(1).join('\n').split('\n\n');
     domains.value = vpnList ?? '';
     directDomains.value = directList ?? '';
   }
@@ -57,33 +59,6 @@ const subscriptionChoices = document.getElementById('reality-subscription-choice
 const subscriptionLoad = document.getElementById('reality-load-subscription');
 let subscriptionProfiles = [];
 
-async function fetchSubscription(url) {
-  const endpoint = new URL(url);
-  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.hash)
-    throw new Error('Unsupported subscription URL');
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(endpoint, {credentials: 'omit', referrerPolicy: 'no-referrer',
-      redirect: 'error', cache: 'no-store', signal: controller.signal});
-    if (!response.ok || !response.body) throw new Error('Subscription unavailable');
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let content = '';
-    let bytes = 0;
-    for (;;) {
-      const {value, done} = await reader.read();
-      if (done) return content + decoder.decode();
-      bytes += value.byteLength;
-      if (bytes > 65536) throw new Error('Subscription too large');
-      content += decoder.decode(value, {stream: true});
-    }
-  } finally {
-    controller.abort();
-    clearTimeout(timeout);
-  }
-}
-
 subscriptionLoad.addEventListener('click', async () => {
   subscriptionLoad.disabled = true;
   subscriptionChoices.hidden = true;
@@ -93,8 +68,14 @@ subscriptionLoad.addEventListener('click', async () => {
   subscriptionChoices.replaceChildren();
   try {
     const supplied = subscription.value.trim();
-    const text = supplied.startsWith('https://') ? await fetchSubscription(supplied) : supplied;
-    subscriptionProfiles = parseRealitySubscription(text);
+    if (supplied.startsWith('https://')) {
+      if (await request('save', 'subscribe 0\n' + supplied + '\n') !== 'OK') throw new Error('Invalid URL');
+      subscription.value = '';
+      result.textContent = 'Роутер самостоятельно загрузит и проверит подписку. Прежние профили сохраняются до успешного импорта.';
+      await refresh();
+      return;
+    }
+    subscriptionProfiles = parseRealitySubscription(supplied);
     for (const [index, profile] of subscriptionProfiles.entries())
       subscriptionChoices.add(new Option(profile.label, String(index)));
     subscriptionChoices.hidden = false;
@@ -103,7 +84,7 @@ subscriptionLoad.addEventListener('click', async () => {
     subscription.value = '';
     result.textContent = 'Выберите сервер и сохраните его в один из пяти профилей.';
   } catch {
-    result.textContent = 'Список недоступен или не содержит совместимых профилей. Если провайдер блокирует загрузку из браузера, вставьте список VLESS-ссылок.';
+    result.textContent = 'Некорректная HTTPS-подписка или список не содержит совместимых профилей.';
   } finally {
     subscriptionLoad.disabled = false;
   }
@@ -119,7 +100,12 @@ form.addEventListener('submit', async (event) => {
   for (const button of buttons) button.disabled = true;
   try {
     let body;
-    if (action === 'batch') {
+    if (action === 'subscription-refresh' || action === 'subscription-clear') {
+      if (action === 'subscription-clear' && !window.confirm('Отвязать подписку, сохранив серверы?')) return;
+      body = action + ' 0\n';
+    } else if (action === 'batch' && subscription.value.trim().startsWith('https://')) {
+      body = 'subscribe 0\n' + subscription.value.trim() + '\n';
+    } else if (action === 'batch') {
       let profiles = subscriptionProfiles;
       if (!profiles.length) profiles = parseRealitySubscription(subscription.value);
       const records = [...new Set(profiles.map(item => profileRecord(parseRealityInput(item.link))))];

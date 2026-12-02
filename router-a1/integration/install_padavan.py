@@ -38,9 +38,10 @@ def main():
         shutil.copyfile(integration / name, overlay / name)
 
     shutil.copyfile(integration.parent / "failover/decision.sh", overlay / "a1-failover")
+    shutil.copyfile(integration / "a1-subscription.c", overlay / "a1-subscription.c")
 
     busybox_source = root / "configs/boards/busybox.config"
-    for applet in ("CMP", "MKTEMP", "SHA256SUM"):
+    for applet in ("CMP", "MKTEMP", "SHA256SUM", "TIMEOUT"):
         replace_once(busybox_source, f"# CONFIG_{applet} is not set", f"CONFIG_{applet}=y")
 
     kernel = root / "configs/boards/ASUS/RT-N11P/kernel-3.4.x.config"
@@ -75,6 +76,8 @@ def main():
     )
     install = "".join(f"\tinstall -D -m {mode} $(ROOTDIR)/.a1-reality/{src} $(ROMFSDIR)/{dst}\n"
                       for src, dst, mode in files)
+    install += "\t$(CC) -Os -s -I$(STAGEDIR)/include $(ROOTDIR)/.a1-reality/a1-subscription.c " \
+               "-L$(STAGEDIR)/lib -Wl,-rpath-link,$(STAGEDIR)/lib -lcurl -o $(ROMFSDIR)/usr/sbin/a1-subscription\n"
     # Compute once before exporting. GNU Make 4.4 otherwise expands the
     # shell command while constructing that same command's environment.
     replace_once(root / "Makefile", "FIRMWARE_MAXSIZE = ", "FIRMWARE_MAXSIZE := ")
