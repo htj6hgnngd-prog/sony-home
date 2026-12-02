@@ -79,7 +79,7 @@ net_bytes() {
 			n=split($2,a,/[[:space:]]+/); start=(a[1]==""?2:1);
 			if(n<start+15 || a[start] !~ /^[0-9]+$/ || a[start+8] !~ /^[0-9]+$/) {bad=1; next}
 			sum+=a[start]+a[start+8]; count++}
-		END {if(count && !bad) printf "%.0f\\n",sum; else exit 1}' /proc/net/dev
+		END {if(count && !bad) printf "%.0f\n",sum; else exit 1}' /proc/net/dev
 }
 link_idle() {
 	before=$(net_bytes) || return 1
@@ -98,7 +98,7 @@ speed() {
 	# Prior to curl 8.4 max-filesize did not bound unknown-length transfers.
 	version=$(curl --disable --version 2>/dev/null) || { printf '%s\n' unknown; return; }
 	printf '%s\n' "$version" | awk 'NR==1 && $1=="curl" {split($2,v,"."); if(v[1] ~ /^[0-9]+$/ && v[2] ~ /^[0-9]+$/ && (v[1]>8 || (v[1]==8 && v[2]>=4))) ok=1} END {exit !ok}' || { printf '%s\n' unknown; return; }
-	link_idle && ready >/dev/null 2>&1 || { printf '%s\\n' unknown; return; }
+	link_idle && ready >/dev/null 2>&1 || { printf '%s\n' unknown; return; }
 	metrics=$(LC_ALL=C curl --disable --ipv4 --noproxy '*' --proto '=https' --cacert "$ca" \
 		--interface "$source_ip" --silent --output /dev/null --connect-timeout 4 --max-time 6 \
 		--max-filesize 262145 --write-out '%{http_code} %{size_download} %{time_total} %{time_starttransfer}' \
