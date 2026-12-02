@@ -56,19 +56,20 @@ function parseRealityInput(input, fragment = false) {
       const [rule] = mask.tcp;
       checkKeys(rule, ['type', 'settings']);
       const settings = rule.settings;
-      checkKeys(settings, ['lengths', 'delays', 'length', 'delay', 'packets']);
+      checkKeys(settings, ['lengths', 'delays', 'length', 'delay', 'interval', 'packets']);
       const singleton = (plural, singular, expected) => plural === undefined
         ? singular === expected
         : singular === undefined && Array.isArray(plural) && plural.length === 1 && plural[0] === expected;
       if (rule.type !== 'fragment' || settings.packets !== 'tlshello' ||
           !singleton(settings.lengths, settings.length, '10-20') ||
-          !singleton(settings.delays, settings.delay, '0')) fail();
+          !(settings.interval === undefined ? singleton(settings.delays, settings.delay, '0') :
+            settings.interval === '10-20' && settings.delay === undefined && settings.delays === undefined)) fail();
     }
     if (typeof user.id !== 'string' || typeof node.address !== 'string' || !Number.isInteger(node.port)) fail();
     const values = {
       security: stream.security, type: stream.network, sni: reality.serverName, pbk: reality.publicKey,
-      sid: reality.shortId ?? '', fp: reality.fingerprint, flow: user.flow ?? '',
-      encryption: user.encryption ?? 'none', spx: reality.spiderX ?? ''
+      sid: reality.shortId ?? '', fp: reality.fingerprint === 'qq' ? 'firefox' : reality.fingerprint, flow: user.flow ?? '',
+      encryption: user.encryption ?? 'none', spx: reality.spiderX === '/' ? '' : (reality.spiderX ?? '')
     };
     if (Object.values(values).some(value => typeof value !== 'string')) fail();
     const query = Object.entries(values).map(([key, value]) => key + '=' + encodeURIComponent(value)).join('&');
