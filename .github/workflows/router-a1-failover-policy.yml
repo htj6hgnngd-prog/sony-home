@@ -17,6 +17,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
       - name: Validate POSIX syntax and exercise actual decision code
         run: |
+          sh -n router-a1/integration/a1-health
           sh -n router-a1/failover/decision.sh
           python3 router-a1/failover/test_policy.py -v
           python3 router-a1/failover/test_routing.py -v
@@ -33,3 +34,7 @@ jobs:
           python3 router-a1/integration/subscription-worker.test.py -v
           node router-a1/integration/reality-profile.test.js
           sh -n router-a1/integration/a1-reality
+          python3 -m py_compile router-a1/build_local.py router-a1/integration/install_padavan.py
+          python3 router-a1/integration/https-init.test.py -v
+          python3 router-a1/integration/web-save.test.py
+          python3 router-a1/verify_trx.test.py
