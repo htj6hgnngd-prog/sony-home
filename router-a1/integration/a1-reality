@@ -503,6 +503,28 @@ telegram_drop_rules() {
 	done
 }
 
+# Verify the LAN policy independently of the loopback health probe.
+lan_route_rule() {
+	ip -4 rule show | grep -Eq "^$pref:[[:space:]]+from all fwmark $mark/$mark lookup $table([[:space:]]|$)"
+}
+
+lan_policy_ready() {
+	lan_route_rule &&
+	ip -4 route show table "$table" | grep -Eq '^local (default|0\.0\.0\.0/0) dev lo([[:space:]]|$)' &&
+	iptables -t mangle -C PREROUTING -i "$lan" -j A1_REALITY &&
+	iptables -t filter -C FORWARD -i "$lan" -j A1_REALITY &&
+	ip6tables -t filter -C FORWARD -i "$lan" -j A1_REALITY &&
+	iptables -t nat -C PREROUTING -i "$lan" -j A1_REALITY_DNS &&
+	iptables -t nat -C A1_REALITY_DNS -p udp --dport 53 -j REDIRECT --to-ports 53 &&
+	iptables -t nat -C A1_REALITY_DNS -p tcp --dport 53 -j REDIRECT --to-ports 53 &&
+	iptables -t mangle -C A1_REALITY -m set --match-set a1_direct4 dst -j RETURN &&
+	iptables -t mangle -C A1_REALITY -p tcp -m set --match-set a1_reality4 dst -j CONNMARK --set-xmark "$mark/$mark" &&
+	iptables -t mangle -C A1_REALITY -p tcp -m connmark --mark "$mark/$mark" \
+		-j TPROXY --on-port "$port" --tproxy-mark "$mark/$mark" &&
+	iptables -t filter -C A1_REALITY -m set --match-set a1_reality4 dst -j DROP &&
+	ip6tables -t filter -C A1_REALITY -m set --match-set a1_reality6 dst -j DROP
+}
+
 policy() {
 	read_active
 	slot_path "$active"
@@ -512,10 +534,12 @@ policy() {
 	telegram6=$(telegram_ranges 6)
 	[ -n "$telegram4" ] && [ -n "$telegram6" ] || return 1
 	prepare_sets
-	ip -4 route replace local 0.0.0.0/0 dev lo table "$table"
-	if ! ip -4 rule show | grep -q "^$pref:"; then
+	if ! lan_route_rule; then
+		# Do not silently accept or overwrite a foreign policy rule.
+		if ip -4 rule show | grep -q "^$pref:"; then return 1; fi
 		ip -4 rule add pref "$pref" fwmark "$mark/$mark" lookup "$table"
 	fi
+	ip -4 route replace local 0.0.0.0/0 dev lo table "$table"
 
 	# A directly addressed admin/WAN connection must never reach the proxy.
 	remove_rule iptables filter INPUT -p tcp --dport "$port" -j DROP
@@ -630,7 +654,12 @@ EOF
 			policy_ok=0
 			previous=$current
 		fi
-		if [ "$policy_ok" -eq 0 ] && "$0" policy 8>&-; then policy_ok=1; fi
+		if [ "$current" != off ] && [ "$policy_ok" -eq 1 ] && ! "$0" policy-ready 8>&- >/dev/null 2>&1; then
+			policy_ok=0
+		fi
+		if [ "$policy_ok" -eq 0 ] && "$0" policy 8>&-; then
+			if [ "$current" = off ] || "$0" policy-ready 8>&- >/dev/null 2>&1; then policy_ok=1; fi
+		fi
 		if [ "$policy_ok" -eq 0 ]; then
 			update_status policy_error
 		elif [ "$current" = off ]; then
@@ -675,13 +704,14 @@ mkdir -p "$runtime"
 chmod 0700 "$runtime"
 case "${1:-}" in
 	prepare) prepare_sets ;;
-	request|status|policy|sample|snapshot|subscription-commit|subscription-result)
+	request|status|policy|policy-ready|sample|snapshot|subscription-commit|subscription-result)
 		exec 9> "$runtime/control.lock"
 		flock -x 9
 		case "$1" in
 			request) request ;;
 			status) status ;;
 			policy) policy ;;
+			policy-ready) lan_policy_ready ;;
 			sample) shift; sample "$@" ;;
 			snapshot) snapshot ;;
 			subscription-commit) shift; subscription_commit "$@" ;;

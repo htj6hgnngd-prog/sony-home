@@ -70,5 +70,69 @@ exit 0
             self.assertIn("ipset=/rutube.ru/a1_direct4,a1_direct6", dns)
 
 
+
+class LanReadiness(unittest.TestCase):
+    """Run the actual service's readiness action with controlled kernel output."""
+    RULE = "10960: from all fwmark 0x20000000/0x20000000 lookup 196"
+    ROUTE = "local default dev lo scope host"
+    CHECKS = (
+        "iptables -t mangle -C PREROUTING -i br0 -j A1_REALITY",
+        "iptables -t filter -C FORWARD -i br0 -j A1_REALITY",
+        "ip6tables -t filter -C FORWARD -i br0 -j A1_REALITY",
+        "iptables -t nat -C PREROUTING -i br0 -j A1_REALITY_DNS",
+        "iptables -t nat -C A1_REALITY_DNS -p udp --dport 53 -j REDIRECT --to-ports 53",
+        "iptables -t nat -C A1_REALITY_DNS -p tcp --dport 53 -j REDIRECT --to-ports 53",
+        "iptables -t mangle -C A1_REALITY -m set --match-set a1_direct4 dst -j RETURN",
+        "iptables -t mangle -C A1_REALITY -p tcp -m set --match-set a1_reality4 dst -j CONNMARK --set-xmark 0x20000000/0x20000000",
+        "iptables -t mangle -C A1_REALITY -p tcp -m connmark --mark 0x20000000/0x20000000 -j TPROXY --on-port 19099 --tproxy-mark 0x20000000/0x20000000",
+        "iptables -t filter -C A1_REALITY -m set --match-set a1_reality4 dst -j DROP",
+        "ip6tables -t filter -C A1_REALITY -m set --match-set a1_reality6 dst -j DROP",
+    )
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        w = Path(temp.name)
+        commands = w / "bin"
+        commands.mkdir()
+        self.service = w / "service"
+        self.service.write_text((ROUTER / "integration/a1-reality").read_text()
+            .replace("/var/run/a1-reality", str(w / "runtime"))
+            .replace("/etc/storage/a1-reality", str(w / "storage")))
+        ip = commands / "ip"
+        ip.write_text('#!/bin/sh\ncase "$*" in\n'
+                      '"-4 rule show") printf "%s\\n" "$RULE" ;;\n'
+                      '"-4 route show table 196") printf "%s\\n" "$ROUTE" ;;\n'
+                      '*) exit 2 ;;\nesac\n')
+        ip.chmod(0o700)
+        for name in ("iptables", "ip6tables"):
+            cmd = commands / name
+            cmd.write_text('#!/bin/sh\n[ "$MISSING" != "' + name + ' $*" ]\n')
+            cmd.chmod(0o700)
+        self.env = dict(os.environ, PATH=str(commands) + ":" + os.environ["PATH"],
+                        RULE=self.RULE, ROUTE=self.ROUTE, MISSING="")
+
+    def ready(self, **overrides):
+        return subprocess.run(["sh", self.service, "policy-ready"],
+            env=dict(self.env, **overrides), capture_output=True, timeout=5).returncode
+
+    def test_complete_lan_policy_is_ready(self):
+        self.assertEqual(self.ready(), 0)
+
+    def test_each_missing_firewall_rule_is_not_ready(self):
+        for rule in self.CHECKS:
+            with self.subTest(rule=rule):
+                self.assertNotEqual(self.ready(MISSING=rule), 0)
+
+    def test_missing_or_conflicting_policy_route_is_not_ready(self):
+        for rule in ("", "10960: from all lookup main",
+                     self.RULE.replace("196", "197"),
+                     self.RULE.replace("0x20000000", "0x10000000")):
+            with self.subTest(rule=rule):
+                self.assertNotEqual(self.ready(RULE=rule), 0)
+        self.assertNotEqual(self.ready(ROUTE=""), 0)
+        self.assertNotEqual(self.ready(ROUTE="default via 192.168.1.1 dev eth0"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
