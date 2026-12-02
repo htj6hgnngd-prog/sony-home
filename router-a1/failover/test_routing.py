@@ -19,6 +19,7 @@ class DirectIPPolicy(unittest.TestCase):
             (state / "active").write_text("1\n")
             (state / "profile.1").write_text("synthetic\n")
             log = w / "rules"
+            udp_flag = w / "udp-experimental"
             stub = commands / "stub"
             stub.write_text("""#!/bin/sh
 name=${0##*/}
@@ -36,6 +37,7 @@ exit 0
                 (commands / name).symlink_to(stub)
             script = (ROUTER / "integration/a1-reality").read_text()
             for old, new in (
+                ("/etc_ro/a1-reality/udp-experimental", udp_flag),
                 ("/etc/storage/a1-reality", state),
                 ("/var/run/a1-reality", runtime),
                 ("/etc_ro/a1-reality/telegram-cidrs", ROUTER / "integration/telegram-cidrs"),
@@ -68,6 +70,20 @@ exit 0
             self.assertIn("max-ttl=300", dns)
             self.assertIn("max-cache-ttl=300", dns)
             self.assertIn("ipset=/rutube.ru/a1_direct4,a1_direct6", dns)
+            udp_mark = "-p udp -d 149.154.160.0/20 -j CONNMARK"
+            self.assertNotIn(udp_mark, rules)
+            udp_flag.touch()
+            log.write_text("")
+            subprocess.run(["sh", service, "policy"], env=env, check=True, timeout=5)
+            rules = log.read_text()
+            self.assertIn(udp_mark, rules)
+            self.assertIn("-p udp --dport 19099 -j DROP", rules)
+            self.assertIn("-p udp -m connmark --mark 0x20000000/0x20000000 -j TPROXY", rules)
+            self.assertIn("-A A1_REALITY -d 149.154.160.0/20 -j DROP", rules)
+            for port in (53, 443, 853):
+                exception = f"-p udp --dport {port} -j RETURN"
+                self.assertLess(rules.index(exception), rules.index(udp_mark))
+            self.assertNotIn("-p udp -m set --match-set a1_reality4 dst -j CONNMARK", rules)
 
 
 
