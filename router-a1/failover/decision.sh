@@ -11,6 +11,8 @@ case "$active" in 0|1|2|3|4|5) ;; *) exit 2;; esac
 case "$sample" in healthy|down|unknown|speed) ;; *) exit 2;; esac
 for slot in $available; do case "$slot" in 1|2|3|4|5) ;; *) exit 2;; esac; done
 [ "$target" -gt 0 ] || exit 2
+# A missing or zero throughput sample is not evidence of a slow server.
+if [ "$sample" = speed ] && [ "$rate" -eq 0 ]; then sample=unknown; fi
 is_available() { case " $available " in *" $1 "*) return 0;; *) return 1;; esac; }
 reset() {
     current=$active last=$now down=0 slow=0 hold=0 trial=0 baseline=0
@@ -53,6 +55,11 @@ switch_to() {
 if [ "$active" -eq 0 ] || ! is_available "$active"; then
     reset
 else
+    # The existing five-minute hold is also the deadline for a speed trial.
+    # Expire inconclusive comparisons without switching on unknown data.
+    if [ "$trial" -ne 0 ] && [ "$now" -ge "$hold" ]; then
+        trial=0 baseline=0 slow=0
+    fi
     case "$sample" in
       unknown) down=0; slow=0;;
       down)
