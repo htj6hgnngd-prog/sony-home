@@ -8,6 +8,9 @@ const slots = document.getElementById('reality-slot');
 const domains = document.getElementById('reality-domains');
 const directDomains = document.getElementById('reality-direct-domains');
 const buttons = [...form.querySelectorAll('button')];
+function profileRecord(p) {
+  return [p.node, p.port, p.sni, p.public_key, p.short_id, p.flow, p.fragment ? '1' : '0', p.uuid].join('\n') + '\n';
+}
 
 async function request(path, body) {
   const response = await fetch('/a1_reality_' + path + '.cgi', {
@@ -116,10 +119,18 @@ form.addEventListener('submit', async (event) => {
   for (const button of buttons) button.disabled = true;
   try {
     let body;
-    if (action === 'save') {
+    if (action === 'batch') {
+      let profiles = subscriptionProfiles;
+      if (!profiles.length) profiles = parseRealitySubscription(subscription.value);
+      const records = [...new Set(profiles.map(item => profileRecord(parseRealityInput(item.link))))];
+      if (!records.length) throw new Error('Empty list');
+      const count = Math.min(5, records.length);
+      if (!window.confirm('Заменить сохранённые профили? Будет импортировано ' + count +
+          ' из ' + records.length + ' совместимых уникальных серверов.')) return;
+      body = 'batch 0\n' + count + '\n' + records.slice(0, count).join('');
+    } else if (action === 'save') {
       const p = parseRealityInput(input.value, document.getElementById('reality-fragment').checked);
-      body = ['save ' + slots.value, p.node, p.port, p.sni, p.public_key, p.short_id, p.flow,
-        p.fragment ? '1' : '0', p.uuid].join('\n') + '\n';
+      body = 'save ' + slots.value + '\n' + profileRecord(p);
     } else if (action === 'domains' || action === 'direct-domains') {
       body = action + ' 0\n' + (action === 'domains' ? domains : directDomains).value.trim().toLowerCase() + '\n';
     } else if (action === 'delete') {
@@ -137,7 +148,8 @@ form.addEventListener('submit', async (event) => {
       result.textContent = 'Ошибка сохранения или обновления DNS. Проверьте состояние и повторите.';
       return;
     }
-    if (action === 'save') input.value = '';
+    if (action === 'save' || action === 'batch') input.value = '';
+    if (action === 'batch') { subscription.value = ''; subscriptionProfiles = []; subscriptionChoices.replaceChildren(); subscriptionChoices.hidden = true; document.getElementById('reality-choice-label').hidden = true; }
     result.textContent = action === 'save'
       ? 'Профиль сохранён. Чтобы включить VPN, выберите «Включить выбранный».'
       : 'Настройки приняты. Изменение подключения может занять до 15 секунд.';

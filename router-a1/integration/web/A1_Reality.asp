@@ -18,6 +18,7 @@
 <div><label for="reality-subscription">HTTPS-подписка или список VLESS-ссылок</label>
 <textarea id="reality-subscription" rows="2" maxlength="16000" spellcheck="false" class="input-xxlarge"></textarea>
 <button type="button" class="btn" id="reality-load-subscription">Открыть список</button>
+<button type="submit" class="btn btn-primary" value="batch">Заменить список (до 5 серверов) и подключить</button>
 <label for="reality-subscription-choice" id="reality-choice-label" hidden>Совместимые серверы</label>
 <select id="reality-subscription-choice" hidden></select></div>
 <label><input id="reality-fragment" type="checkbox"> Фрагментация TLS ClientHello для VLESS-ссылки</label>

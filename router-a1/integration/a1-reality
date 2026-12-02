@@ -151,6 +151,57 @@ direct_domains_path() {
 	if [ -s "$state/direct-domains" ]; then direct_file="$state/direct-domains"; fi
 }
 
+validate_batch() {
+	local id start prior
+	IFS= read -r batch_count < "$incoming" || return 2
+	case "$batch_count" in 1|2|3|4|5) ;; *) return 2 ;; esac
+	[ "$(wc -l < "$incoming")" -eq "$((1 + batch_count * 8))" ] || return 2
+	id=1
+	while [ "$id" -le "$batch_count" ]; do
+		start=$((2 + (id - 1) * 8))
+		awk -v start="$start" 'NR >= start && NR < start+8' "$incoming" > "$workspace/batch.$id" || return 1
+		[ "$(wc -c < "$workspace/batch.$id")" -le 1024 ] || return 2
+		(client_command "$workspace/batch.$id" "$workspace/uuid" --check-config) >/dev/null 2>&1 || return 2
+		prior=1
+		while [ "$prior" -lt "$id" ]; do
+			if cmp -s "$workspace/batch.$id" "$workspace/batch.$prior"; then return 2; fi
+			prior=$((prior + 1))
+		done
+		id=$((id + 1))
+	done
+}
+
+rollback_state() {
+	rm -f "$state"/active "$state"/profile "$state"/profile.[12345] "$state"/domains "$state"/direct-domains "$state"/auto "$state"/.profile.[12345] "$state"/.active
+	cp -pR "$workspace/backup/." "$state/"
+}
+
+apply_batch() {
+	local id selected=0
+	if [ "$active" != 0 ]; then
+		slot_path "$active"
+		if [ -s "$slot_file" ]; then
+			for id in 1 2 3 4 5; do
+				if [ -f "$workspace/batch.$id" ] && cmp -s "$slot_file" "$workspace/batch.$id"; then selected=$id; break; fi
+			done
+		fi
+	fi
+	batch_mode=$mode
+	if [ "$selected" = 0 ]; then selected=1; batch_mode=auto; fi
+	for id in 1 2 3 4 5; do
+		if [ -f "$workspace/batch.$id" ]; then
+			cp "$workspace/batch.$id" "$state/.profile.$id" || return 1
+		fi
+	done
+	rm -f "$state"/profile "$state"/profile.[12345] || return 1
+	for id in 1 2 3 4 5; do
+		if [ -f "$state/.profile.$id" ]; then mv -f "$state/.profile.$id" "$state/profile.$id" || return 1; fi
+	done
+	printf '%s\n' "$selected" > "$state/.active" || return 1
+	mv -f "$state/.active" "$state/active" || return 1
+	if [ "$batch_mode" = auto ]; then : > "$state/auto" || return 1; else rm -f "$state/auto" || return 1; fi
+}
+
 request() {
 	mkdir -p "$state"
 	chmod 0700 "$state"
@@ -163,6 +214,11 @@ request() {
 	read_active
 	slot_path "$slot"
 	case "$action:$slot" in
+		batch:0)
+			head -c 5501 > "$incoming"
+			[ "$(wc -c < "$incoming")" -le 5500 ] || return 2
+			validate_batch || return $?
+			;;
 		save:[1-5])
 			head -c 1025 > "$incoming"
 			[ "$(wc -c < "$incoming")" -le 1024 ] || return 2
@@ -181,6 +237,7 @@ request() {
 	# Serialise changes via flock, including rollback if Padavan storage write fails.
 	cp -pR "$state" "$workspace/backup"
 	case "$action" in
+		batch) if ! apply_batch; then rollback_state; return 1; fi ;;
 		save)
 			cp "$incoming" "$state/.profile"
 			mv -f "$state/.profile" "$state/profile.$slot"
@@ -206,12 +263,11 @@ request() {
 		domains|direct-domains) cp "$incoming" "$state/.$action"; mv -f "$state/.$action" "$state/$action" ;;
 	esac
 	if ! /sbin/mtd_storage.sh save >/dev/null 2>&1; then
-		rm -f "$state"/active "$state"/profile "$state"/profile.[12345] "$state"/domains "$state"/direct-domains "$state"/auto
-		cp -pR "$workspace/backup/." "$state/"
+		rollback_state
 		return 1
 	fi
 	case "$action" in
-		select|auto) rm -f "$runtime/active"; invalidate_samples ;;
+		select|auto|batch) rm -f "$runtime/active"; invalidate_samples ;;
 		save|delete)
 			if [ "$action" = delete ] && [ "$slot" = "$active" ]; then rm -f "$runtime/active"; fi
 			invalidate_samples ;;

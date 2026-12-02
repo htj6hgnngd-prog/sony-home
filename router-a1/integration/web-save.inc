@@ -3,7 +3,7 @@
 	if (strcmp(file, "a1_reality_save.cgi") == 0 || strcmp(file, "a1_reality_status.cgi") == 0) {
 		int status;
 		size_t bytes;
-		char profile[2200];
+		char profile[5500];
 		FILE *pipe;
 
 		if (method_id != HTTP_METHOD_POST || !a1_profile_header || query ||
